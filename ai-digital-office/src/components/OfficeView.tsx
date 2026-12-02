@@ -1,0 +1,183 @@
+import { useEffect, useRef, useState } from 'react';
+import { World } from '../office3d/world';
+import { Director } from '../office3d/director';
+import { engine } from '../state/engine';
+import { useStore, type CameraMode } from '../state/store';
+import { AGENT_IDS } from '../../shared/types';
+import { CONCEPTS, SDAIL } from '../../shared/education';
+import { MODE_INFO } from '../ui';
+
+let worldRef: World | null = null;
+export const getWorld = () => worldRef;
+
+export function setCamera(mode: CameraMode, agent: string | null = null) {
+  const S = useStore.getState();
+  S.set({ cameraMode: mode, autoCamera: mode === 'cinematic' });
+  worldRef?.setCameraMode(mode, (agent as never) ?? S.selected);
+}
+
+export function selectAgent(id: string | null) {
+  const S = useStore.getState();
+  S.set({ selected: id as never, tab: S.tab });
+  if (id) setCamera(S.cameraMode === 'closeup' ? 'closeup' : 'follow', id);
+}
+
+export function OfficeView() {
+  const host = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!host.current) return;
+    let world: World;
+    try {
+      world = new World(host.current);
+    } catch (e) {
+      setFailed(String((e as Error).message ?? e));
+      return;
+    }
+    const director = new Director(world);
+    worldRef = world;
+    engine.attach(world, director);
+    world.onTick = (dt) => director.tick(dt);
+    world.onPick = (id) => selectAgent(id);
+    const S0 = useStore.getState();
+    world.setQuality(S0.quality);
+    if (S0.autoCamera) world.setCameraMode('cinematic');
+
+    const updateLabels = () => {
+      const S = useStore.getState();
+      for (const id of AGENT_IDS) world.updateLabel(id, S.agents[id], S.selected === id, world.chars[id].rigKind);
+    };
+    updateLabels();
+    const unsub = useStore.subscribe((s, p) => {
+      if (s.agents !== p.agents || s.selected !== p.selected || s.modelKinds !== p.modelKinds) updateLabels();
+      if (s.quality !== p.quality) world.setQuality(s.quality);
+    });
+    const ro = new ResizeObserver(() => world.resize());
+    ro.observe(host.current);
+    // drop-in realistic GLB characters, if the user supplied them (public/assets/characters)
+    world.loadRealisticModels().then((kinds) => { useStore.getState().set({ modelKinds: kinds }); updateLabels(); }).catch(() => {});
+    (window as unknown as { __world: World; __director: Director }).__world = world;
+    (window as unknown as { __world: World; __director: Director }).__director = director;
+    return () => { unsub(); ro.disconnect(); world.dispose(); worldRef = null; };
+  }, []);
+
+  return (
+    <div className="office-view">
+      <div className="gl-host" ref={host} />
+      {failed && <div className="gl-failed">3D 렌더링을 시작할 수 없습니다 (WebGL 2 필요): {failed}</div>}
+      <RunHeader />
+      <LectureBar />
+      <CameraBar />
+      <EduCard />
+    </div>
+  );
+}
+
+function RunHeader() {
+  const run = useStore((s) => s.run);
+  const paused = useStore((s) => s.paused);
+  const sdailDone = useStore((s) => s.sdailDone);
+  const concept = useStore((s) => s.concept);
+  const edu = useStore((s) => s.eduMode);
+  if (!run) {
+    return (
+      <div className="run-header idle">
+        <div className="run-title">업무 대기 중 — 상단 <b>업무 지시</b> 또는 <b>강의 시연</b>에서 시작하세요</div>
+      </div>
+    );
+  }
+  const m = MODE_INFO[run.mode];
+  const p = run.progress;
+  const pct = p && p.total ? Math.round((p.done / p.total) * 100) : 0;
+  const statusKo: Record<string, string> = { in_progress: '진행 중', completed: '완료', failed: '실패', awaiting_approval: '대표 승인 대기', paused: '일시정지' };
+  return (
+    <div className="run-header">
+      <div className={`mode-strip ${m.cls}`}>{m.label} — {m.desc}{run.replayOf && <> · 원본 실행 {new Date(run.replayOf.date).toLocaleString('ko-KR')}{run.replayOf.mock ? ' (모의 엔드포인트 기록)' : ''}</>}</div>
+      <div className="run-row">
+        <div className="run-title" title={run.instruction}>{run.title}</div>
+        <div className="run-status">{paused ? '일시정지' : statusKo[run.status] ?? run.status}</div>
+      </div>
+      <div className="progress" aria-label="진행률">
+        <div className="progress-bar" style={{ width: `${pct}%` }} />
+        <span className="progress-text">{p ? `완료된 하위 업무 ${p.done} / ${p.total} (${pct}%)` : '계획 수립 전 — 진행률은 완료된 하위 업무 수로만 계산됩니다'}</span>
+      </div>
+      {edu && (
+        <div className="sdail">
+          {(Object.keys(SDAIL) as (keyof typeof SDAIL)[]).map((k) => (
+            <div key={k} className={`sdail-step ${sdailDone.includes(k) ? 'done' : ''} ${concept?.sdail === k ? 'now' : ''}`} title={SDAIL[k].desc}>
+              <b>{k}</b><span>{SDAIL[k].name}</span><small>{SDAIL[k].ko}</small>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LectureBar() {
+  const run = useStore((s) => s.run);
+  const paused = useStore((s) => s.paused);
+  const speed = useStore((s) => s.speed);
+  const edu = useStore((s) => s.eduMode);
+  const auto = useStore((s) => s.autoCamera);
+  const voice = useStore((s) => s.voice);
+  const canStep = run && run.mode !== 'live';
+  const toggleFs = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
+  const wrap = (f: () => unknown) => async () => { try { await f(); } catch (e) { useStore.getState().set({ toast: (e as Error).message }); } };
+  return (
+    <div className="lecture-bar" role="toolbar" aria-label="강의 시연 제어">
+      <button className="primary" onClick={() => useStore.getState().set({ tab: 'command' })}>▶ 업무 시작</button>
+      <button disabled={!run || paused} onClick={wrap(() => engine.pause())}>⏸ 일시정지</button>
+      <button disabled={!run || !paused} onClick={wrap(() => engine.resume())}>⏵ 재개</button>
+      <button disabled={!canStep} title={run?.mode === 'live' ? 'LIVE는 실제 API 작업이므로 단계 실행을 지원하지 않습니다' : '다음 이벤트 1개만 실행'} onClick={() => engine.step()}>⏭ 단계</button>
+      <label className="speed" title={run?.mode === 'live' ? 'LIVE는 실제 속도로 진행됩니다' : '재생 속도'}>
+        속도
+        <select value={speed} disabled={run?.mode === 'live'} onChange={(e) => engine.setSpeed(Number(e.target.value))}>
+          {[0.5, 1, 1.5, 2, 3, 4].map((v) => <option key={v} value={v}>{v}×</option>)}
+        </select>
+      </label>
+      <button disabled={!run} onClick={wrap(async () => { if (run?.mode === 'live' && run.status !== 'completed' && run.status !== 'failed') await engine.stop(); engine.reset(); })}>⟲ 초기화</button>
+      <span className="sep" />
+      <button className={auto ? 'on' : ''} onClick={() => setCamera(auto ? 'overview' : 'cinematic')}>🎥 자동 카메라</button>
+      <button className={edu ? 'on' : ''} onClick={() => useStore.getState().set({ eduMode: !edu })}>🎓 교육 모드</button>
+      <button className={voice ? 'on' : ''} title="브라우저 내장 음성 합성(TTS)으로 회의 발언을 읽습니다" onClick={() => useStore.getState().set({ voice: !voice })}>🔊 음성</button>
+      <button onClick={toggleFs}>⛶ 전체화면</button>
+    </div>
+  );
+}
+
+const CAMS: { id: CameraMode; label: string; needsAgent?: boolean }[] = [
+  { id: 'overview', label: '전체' }, { id: 'free', label: '자유' }, { id: 'follow', label: '추적', needsAgent: true },
+  { id: 'closeup', label: '클로즈업', needsAgent: true }, { id: 'meeting', label: '회의실' }, { id: 'ceo_office', label: '대표실' },
+  { id: 'ceo_fp', label: '대표 시점' }, { id: 'cinematic', label: '시네마틱' },
+];
+
+function CameraBar() {
+  const mode = useStore((s) => s.cameraMode);
+  const sel = useStore((s) => s.selected);
+  return (
+    <div className="camera-bar" role="toolbar" aria-label="카메라">
+      <span className="cam-label">카메라</span>
+      {CAMS.map((c) => (
+        <button key={c.id} className={mode === c.id ? 'on' : ''} disabled={c.needsAgent && !sel} title={c.needsAgent && !sel ? '먼저 직원을 클릭하세요' : ''} onClick={() => setCamera(c.id, sel)}>{c.label}</button>
+      ))}
+    </div>
+  );
+}
+
+function EduCard() {
+  const edu = useStore((s) => s.eduMode);
+  const concept = useStore((s) => s.concept);
+  const [hidden, setHidden] = useState<number | null>(null);
+  if (!edu || !concept || hidden === concept.at) return null;
+  const c = CONCEPTS[concept.key];
+  if (!c) return null;
+  return (
+    <div className="edu-card" key={concept.at}>
+      <div className="edu-head"><span className="edu-tag">지금 일어나는 일 · {SDAIL[concept.sdail].name}</span><button className="x" aria-label="닫기" onClick={() => setHidden(concept.at)}>×</button></div>
+      <div className="edu-title">{c.title}</div>
+      <div className="edu-body">{c.body}</div>
+    </div>
+  );
+}
