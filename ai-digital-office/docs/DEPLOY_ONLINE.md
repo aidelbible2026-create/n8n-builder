@@ -5,7 +5,7 @@
 
 > **검증 상태 (정직하게)**
 > - 로그인·권한 기능: 이 프로그램의 자동 시험(I18)으로 확인했습니다 — **PASS**.
-> - Render가 실행하는 것과 똑같은 명령(설치 → 빌드 → 시작)으로 새 폴더에서 켜 보는 것: 개발 환경에서 확인했습니다.
+> - Render가 실행하는 것과 똑같은 명령(설치 → 빌드 → 시작)으로 새 폴더에서 켜 보는 것: 개발 환경에서 확인했습니다(Node 22와 24).
 > - **실제 Render 사이트에 올려 보는 것: NOT TESTED.** 대표님의 Render 계정이 있어야 해서 제가 대신 해 볼 수 없었습니다. 아래 순서대로 처음 올리실 때가 첫 실제 시험입니다. 막히면 화면에 나온 글자를 그대로 알려 주세요.
 
 ---
@@ -56,7 +56,7 @@
 | Start Command | `npm start` |
 | Instance Type | **Free** |
 | Health Check Path | `/api/health` |
-| Environment Variables | `ADMIN_PASSWORD`, `MEMBER_CODE` (2번에서 정한 값), `SESSION_SECRET`(아무 긴 글자 — "Generate" 버튼), `PUBLIC_MODE` = `1` |
+| Environment Variables | `ADMIN_PASSWORD`, `MEMBER_CODE` (2번에서 정한 값), `SESSION_SECRET`(아무 긴 글자 — "Generate" 버튼), `PUBLIC_MODE` = `1`, `NODE_VERSION` = `24.22.1` |
 
 ## 4. 들어가 보기
 

@@ -1,145 +1,145 @@
 {
-  "ranAt": "2026-12-03T06:00:59.395Z",
+  "ranAt": "2026-12-03T08:00:46.310Z",
   "note": "LIVE는 모의 Claude 서버 대상. GPU 없는 헤드리스 Chromium(SwiftShader)에서 실행. 각 테스트의 ranAt은 그 테스트를 마지막으로 실행한 시각.",
-  "pass": 10,
+  "pass": 11,
   "fail": 0,
   "results": [
     {
       "id": "B01",
       "name": "화면 로드: WebGL 3D 장면, 6명 이름표, 실사형 GLB 7종(대표+직원 6) 탑재·임시 모델 0, 콘솔 오류 없음",
       "status": "PASS",
-      "ms": 86229,
+      "ms": 85296,
       "data": {
         "glbModels": 7,
         "proxyModels": 0
       },
-      "ranAt": "2026-12-03T06:00:59.394Z"
+      "ranAt": "2026-12-03T08:00:46.304Z"
     },
     {
       "id": "B02",
-      "name": "DEMO 시나리오 A: 화면 조작으로 시작→회의→검증→승인 창(DEMO 표시)→승인→완료, 캐릭터가 실제로 이동",
+      "name": "DEMO 시나리오 A: 화면 조작으로 시작→직원 간 말풍선 대화(지시→대답)→회의→검증→승인 창(DEMO 표시)→승인→완료, 캐릭터가 실제로 이동",
       "status": "PASS",
-      "ms": 186025,
+      "ms": 253368,
       "data": {
         "walkedMeters": {
-          "ATLAS": 107.3,
-          "LUMI": 108.4,
-          "NOAH": 76.5,
-          "CODE": 49.4,
-          "PIXEL": 55.2,
-          "CHECK": 55
+          "ATLAS": 117.3,
+          "LUMI": 84.4,
+          "NOAH": 74.9,
+          "CODE": 66.4,
+          "PIXEL": 72.1,
+          "CHECK": 53.3
         },
         "maxStepM": 0.065
       },
-      "ranAt": "2026-12-03T06:00:59.394Z"
+      "ranAt": "2026-12-03T08:00:46.304Z"
     },
     {
       "id": "B03",
       "name": "LIVE(모의 엔드포인트): 실제 백엔드 이벤트에 따라 이동·착석·타이핑·회의·검증, 승인 전 미완료, 승인 후 완료",
       "status": "PASS",
-      "ms": 204441,
+      "ms": 207985,
       "data": {
         "apiCalls": 12,
         "restingInLoungeAtStart": [
           "ATLAS",
           "LUMI",
           "NOAH",
+          "CODE",
+          "PIXEL",
           "CHECK"
         ],
         "walkedMeters": {
-          "ATLAS": 118.7,
+          "ATLAS": 115.9,
           "LUMI": 44.3,
-          "NOAH": 60.8,
-          "CODE": 26.7,
-          "PIXEL": 54,
-          "CHECK": 53.8
+          "NOAH": 58.8,
+          "CODE": 33.7,
+          "PIXEL": 39.7,
+          "CHECK": 50.6
         },
         "maxStepM": 0.065,
-        "simSteps": 4070
+        "simSteps": 4030
       },
-      "ranAt": "2026-12-03T06:00:59.394Z"
+      "ranAt": "2026-12-03T08:00:46.304Z"
     },
     {
       "id": "B04",
       "name": "REPLAY: 저장된 LIVE 실행을 프로젝트 관리 화면에서 재생, REPLAY로 표시, API 호출 0회",
       "status": "PASS",
-      "ms": 159433,
+      "ms": 160981,
       "data": {
         "maxStepM": 0.065
       },
-      "ranAt": "2026-12-03T06:00:59.394Z"
+      "ranAt": "2026-12-03T07:27:59.949Z"
     },
     {
       "id": "B05",
-      "name": "카메라 8종 전환·탭 12개 열기·직원 선택(인스펙터) 시 오류 없음",
+      "name": "카메라 8종 전환·탭 12개 열기·직원 선택(인스펙터) 시 오류 없음, 사용 설명서(📖) 열림·그림 표시",
       "status": "PASS",
-      "ms": 243544,
+      "ms": 267778,
       "data": {
         "tabs": 12
       },
-      "ranAt": "2026-12-03T06:00:59.395Z"
+      "ranAt": "2026-12-03T07:50:03.742Z"
     },
     {
       "id": "B06",
       "name": "길찾기 내구 테스트: 6명 × 20회 무작위 실제 목적지 — 전원 도착, 벽·가구 통과 0",
       "status": "PASS",
-      "ms": 2457,
+      "ms": 2792,
       "data": {
         "commands": 120,
         "arrived": 120,
         "solidSteps": 0,
         "marginSteps": 86,
         "overlapSteps": 52,
-        "walkSteps": 38462,
+        "walkSteps": 38798,
         "maxTravelTimeS": 32.2
       },
-      "ranAt": "2026-12-03T06:00:59.395Z"
+      "ranAt": "2026-12-03T07:27:59.949Z"
+    },
+    {
+      "id": "B07",
+      "name": "성능 측정(참고): 이 환경의 FPS — GPU 없는 소프트웨어 렌더링",
+      "status": "PASS",
+      "ms": 4334,
+      "data": {
+        "fps": 1,
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "note": "실제 GPU에서의 FPS는 이 수치와 무관 — 강의용 PC에서 별도 측정 필요"
+      },
+      "ranAt": "2026-12-03T07:27:59.949Z"
     },
     {
       "id": "B08",
       "name": "미니맵·카메라 추적: 미니맵 점이 실제 캐릭터 위치를 따라가고, 미니맵 클릭으로 6명 선택, 추적 카메라가 걸어가는 직원을 따라간다",
       "status": "PASS",
-      "ms": 70647,
+      "ms": 54113,
       "data": {
-        "lumiMovedM": 22.5,
+        "lumiMovedM": 23.3,
         "dotPixelsOf81": {
-          "atOldPositionBefore": 37,
-          "atOldPositionAfter": 0,
-          "atNewPositionAfter": 33
+          "atOldPositionBefore": 35,
+          "atOldPositionAfter": 1,
+          "atNewPositionAfter": 34
         },
         "clickSelects": 6,
         "follow": {
-          "targetGapBeforeM": 0.67,
-          "checkWalkedM": 5.7,
-          "gapRightAfterWalkM": 5.4,
-          "gapAfterCameraCaughtUpM": 0.14
+          "targetGapBeforeM": 0.64,
+          "checkWalkedM": 6.2,
+          "gapRightAfterWalkM": 5.8,
+          "gapAfterCameraCaughtUpM": 0.13
         }
       },
-      "ranAt": "2026-12-03T06:00:59.395Z"
-    },
-    {
-      "id": "B10",
-      "name": "직원 이름 변경: 직원 관리 화면에서 이름을 바꾸면 3D 이름표·명패·패널·로그에 즉시 반영, 업무 진행 중에도 변경 가능(순간이동 없음), 서버·새로고침 후 유지, 기본 이름 복원",
-      "status": "PASS",
-      "ms": 284707,
-      "data": {
-        "renamedWhileIdle": "LUMI→서연",
-        "renamedWhileRunning": "ATLAS→김민준",
-        "duplicateRefused": true,
-        "keptAfterReload": true,
-        "restoredDefaults": true
-      },
-      "ranAt": "2026-12-03T06:00:59.395Z"
+      "ranAt": "2026-12-03T07:27:59.949Z"
     },
     {
       "id": "B09",
       "name": "오프라인 시연: 백엔드 서버·API 없이(정적 파일만) DEMO B를 화면 조작으로 시작→승인→완료, \"서버 오프라인\" 표시, API 응답 0건",
       "status": "PASS",
-      "ms": 366696,
+      "ms": 354643,
       "data": {
         "serverLabel": "서버 오프라인",
         "apiRequestsAnswered": 0,
-        "apiRequestsAttempted": 79,
+        "apiRequestsAttempted": 76,
         "events": 39,
         "artifacts": 7,
         "progress": {
@@ -147,19 +147,38 @@
           "total": 4
         }
       },
-      "ranAt": "2026-12-03T06:00:59.395Z"
+      "ranAt": "2026-12-03T07:27:59.949Z"
     },
     {
-      "id": "B07",
-      "name": "성능 측정(참고): 이 환경의 FPS — GPU 없는 소프트웨어 렌더링",
+      "id": "B10",
+      "name": "직원 이름 변경: 직원 관리 화면에서 이름을 바꾸면 3D 이름표·명패·패널·로그에 즉시 반영, 업무 진행 중에도 변경 가능(순간이동 없음), 서버·새로고침 후 유지, 기본 이름 복원",
       "status": "PASS",
-      "ms": 4410,
+      "ms": 290671,
       "data": {
-        "fps": 1,
-        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
-        "note": "실제 GPU에서의 FPS는 이 수치와 무관 — 강의용 PC에서 별도 측정 필요"
+        "renamedWhileIdle": "LUMI→서연",
+        "renamedWhileRunning": "ATLAS→김민준",
+        "duplicateRefused": true,
+        "keptAfterReload": true,
+        "restoredDefaults": true
       },
-      "ranAt": "2026-12-03T06:00:59.395Z"
+      "ranAt": "2026-12-03T07:27:59.949Z"
+    },
+    {
+      "id": "B11",
+      "name": "온라인 공개 모드(브라우저): 로그인 화면만 보임 → 틀린 코드 거부 → 회원 로그인(이름 표시, DEMO 시작 가능, 변경은 거부) → 로그아웃 → 대표 로그인(LIVE 가능)",
+      "status": "PASS",
+      "ms": 190973,
+      "data": {
+        "wrongCodeMessage": "회원 코드가 맞지 않습니다.",
+        "member": {
+          "name": "김학생",
+          "role": "member"
+        },
+        "memberLive": false,
+        "memberChange": 403,
+        "adminLive": true
+      },
+      "ranAt": "2026-12-03T07:27:59.949Z"
     }
   ]
 }

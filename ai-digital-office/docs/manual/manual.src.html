@@ -67,6 +67,8 @@ ul, ol { padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.35r
 .eyebrow { font-size: 0.85rem; letter-spacing: 0.14em; color: var(--brass); font-weight: 700; }
 .lead { font-size: 1.15rem; color: var(--muted); }
 kbd, .btn-name { font-family: var(--body); font-weight: 700; font-size: 0.92em; padding: 0.05em 0.5em; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); white-space: nowrap; }
+/* a long button name may wrap on a narrow phone instead of pushing the page wider */
+@media (max-width: 30rem) { .btn-name { white-space: normal; overflow-wrap: anywhere; } }
 kbd { font-family: var(--mono); font-weight: 500; border-bottom-width: 3px; }
 code { font-family: var(--mono); font-size: 0.9em; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: 0.05em 0.35em; }
 

@@ -31,7 +31,7 @@
 | 17 | 기록 재생(REPLAY) | ✅ 완료 | 모의 LIVE 기록으로 검증 |
 | 18~19, 21~23 | 교수자 매뉴얼·학생 자료·설치/API 가이드·에셋 기록 | ✅ 작성 | `LECTURE_DEMO.md`, `docs/` |
 | 20 | 전체 소스코드 | ✅ | 약 8,000줄(TypeScript/CSS) |
-| 24 | 실제 테스트 결과 | ✅ | `TEST_REPORT.md`, `tests/results*.json` — 자동 테스트 35종(백엔드 25 + 브라우저 10) 모두 통과. 인수 테스트는 PASS 11 / NOT TESTED 3 / BLOCKED 6 |
+| 24 | 실제 테스트 결과 | ✅ | `TEST_REPORT.md`, `tests/results*.json` — 자동 테스트 38종(백엔드 27 + 브라우저 11) 모두 통과(브라우저는 일부 항목을 수정 뒤 다시 실행 — TEST_REPORT.md 머리말 참고). 인수 테스트는 PASS 11 / NOT TESTED 3 / BLOCKED 6 |
 
 ## 정직하게 밝히는 한계
 

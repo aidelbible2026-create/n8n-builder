@@ -27,3 +27,6 @@ services:
         generateValue: true
       - key: PUBLIC_MODE
         value: "1"
+      # Node.js 버전 고정(이 버전대에서 자동 시험 통과를 확인). 지정하지 않으면 최신 버전이 잡힐 수 있습니다.
+      - key: NODE_VERSION
+        value: "24.22.1"

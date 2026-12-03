@@ -162,8 +162,10 @@ export class Director {
       const dwell = Q.current ? (behind >= 2 ? Math.min(Q.current.dwell, 2.2) : Q.current.dwell) : 0;
       if (Q.current && Q.arrivedAt !== null && Q.queue.length && this.t - Q.arrivedAt >= dwell) this.next(id);
       // idle rest behaviour (only when the agent truly has nothing to do)
-      const st = useStore.getState().agents[id].status;
-      const idle = (st === 'idle' || st === 'done') && !Q.queue.length && !this.world.chars[id].isMoving;
+      // …and never while the run is paused: the scene stays as it is so the lecturer can talk about it (nobody wanders off mid-conversation)
+      const S = useStore.getState();
+      const st = S.agents[id].status;
+      const idle = !S.paused && (st === 'idle' || st === 'done') && !Q.queue.length && !this.world.chars[id].isMoving;
       if (!idle) { Q.idleSince = this.t; continue; }
       const idleFor = this.t - Q.idleSince;
       if (!Q.inLounge && idleFor > 35 + (AGENT_IDS.indexOf(id) * 9)) {

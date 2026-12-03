@@ -155,8 +155,8 @@ async function main() {
       assert.match(await page.textContent('.mode-strip') ?? '', /DEMO/);
       assert.match(await page.textContent('.mode-badge') ?? '', /DEMO/);
       // speech bubbles between employees: pause the run at the first hand-over (bubbles stay up while paused) and look at it
-      await ev(`(() => { window.__held = false; window.__holdTimer = setInterval(() => { const w = window.__world; if (!window.__held && w.bubbleState().some((b) => b.speaker === 'ATLAS' && b.to && b.to !== 'CEO')) { window.__held = true; window.__engine.pause(); } }, 40); })()`);
-      { const t0 = Date.now(); while (Date.now() - t0 < 120000 && !(await ev<boolean>('window.__held'))) await sleep(500); }
+      await ev(`(() => { window.__held = false; window.__holdTimer = setInterval(() => { const w = window.__world; const b = w.bubbleState().find((x) => x.speaker === 'ATLAS' && x.to && x.to !== 'CEO'); if (window.__held || !b) return; const a = w.chars.ATLAS.pos, l = w.chars[b.to].pos; /* prefer a hand-over where the two stand together (an employee may still be walking back from the lounge); the last one in any case */ const d = Math.hypot(a.x - l.x, a.z - l.z); if (d < 3.5 || b.to === 'PIXEL') { window.__held = true; window.__heldTo = b.to; window.__heldDist = d; window.__engine.pause(); } }, 40); })()`);
+      { const t0 = Date.now(); while (Date.now() - t0 < 200000 && !(await ev<boolean>('window.__held'))) await sleep(500); }
       await ev('clearInterval(window.__holdTimer)');
       assert.ok(await ev<boolean>('window.__held'), 'ATLAS never showed a speech bubble while handing a task to an employee');
       await sleep(4000);
@@ -168,9 +168,12 @@ async function main() {
       const outside = await ev<string[]>(`(() => { const h = document.querySelector('.gl-host').getBoundingClientRect(); const bars = [...document.querySelectorAll('.run-header, .lecture-bar, .camera-bar, .edu-card')].map((e) => ({ c: e.className, r: e.getBoundingClientRect() })); const bad = []; for (const b of document.querySelectorAll('.speech-bubble.show')) { const r = b.getBoundingClientRect(); if (!r.width) continue; /* speaker behind the camera: not drawn at all */ const box = [r.left, r.top, r.right, r.bottom].map(Math.round).join(','); if (r.left < h.left - 1 || r.right > h.right + 1 || r.top < h.top - 1 || r.bottom > h.bottom + 1) bad.push('outside the view: ' + box + ' ' + b.textContent); for (const o of bars) if (!(r.right <= o.r.left || r.left >= o.r.right || r.bottom <= o.r.top || r.top >= o.r.bottom)) bad.push('behind ' + o.c + ': ' + box + ' ' + b.textContent); } return bad; })()`);
       assert.deepEqual(outside, [], 'a speech bubble is outside the office view or hidden behind a toolbar');
       // photograph the conversation from a camera that shows both people
-      await ev(`(() => { const w = window.__world; window.__store.getState().set({ autoCamera: false, cameraMode: 'free' }); w.setCameraMode('free'); w.camTween = null; w.camera.position.set(0.4, 6.2, 3.4); w.controls.target.set(0.2, 1.0, -4.6); w.controls.update(); })()`);
+      await ev(`(() => { const w = window.__world; window.__store.getState().set({ autoCamera: false, cameraMode: 'free' }); w.setCameraMode('free'); w.camTween = null; const b = w.bubbleState().find((x) => x.speaker === 'ATLAS' && x.to); const a = w.chars.ATLAS.pos, l = w.chars[b ? b.to : 'LUMI'].pos; const mx = (a.x + l.x) / 2, mz = (a.z + l.z) / 2; w.camera.position.set(mx + 1.0, 3.9, mz + 5.4); w.controls.target.set(mx, 2.1, mz); w.controls.update(); })()`);
       await sleep(5000);
       await shot('13-speech-bubbles');
+      // nobody walks away while the run is paused: the two who were talking are still together (about 10 s later, at 3× speed)
+      const stay = await ev<{ to: string; then: number; now: number }>(`(() => { const w = window.__world; const a = w.chars.ATLAS.pos, l = w.chars[window.__heldTo].pos; return { to: window.__heldTo, then: window.__heldDist, now: Math.hypot(a.x - l.x, a.z - l.z) }; })()`);
+      if (stay.then < 3.5) assert.ok(stay.now < 3.5, `${stay.to} walked away from ATLAS while the run was paused (${stay.then.toFixed(1)} m → ${stay.now.toFixed(1)} m)`);
       await page.click('.camera-bar button:has-text("시네마틱")');
       // the toolbar switch hides every bubble at once and brings the feature back
       await page.click('.lecture-bar button:has-text("말풍선")');
@@ -333,11 +336,17 @@ async function main() {
       await shot('14-command-tab');
       // the easy user manual opens from the top bar and is served next to the app (works offline: no external script)
       assert.equal(await page.getAttribute('.manual-link', 'href'), 'manual.html');
-      const manual = await page.context().newPage();
+      const manual = await browser.newPage({ viewport: { width: 1600, height: 900 } });
       const manualErrors: string[] = [];
       manual.on('pageerror', (e: Error) => manualErrors.push(e.message));
       await manual.goto(new URL('manual.html', page.url()).href, { waitUntil: 'load' });
+      // pictures below the fold load lazily: ask for all of them and wait, so a missing file is really detected
+      await manual.evaluate(() => Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; }); })));
       const man = await manual.evaluate(() => ({ title: document.title, sections: document.querySelectorAll('main section[id]').length, toc: [...document.querySelectorAll('.toc a')].every((a) => !!document.querySelector(a.getAttribute('href')!)), images: [...document.images].map((i) => i.complete && i.naturalWidth > 0), scripts: document.scripts.length, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 }));
+      // …and on a phone: nothing may stick out of the screen (tables scroll inside their own box)
+      await manual.setViewportSize({ width: 400, height: 800 });
+      const phoneWide = await manual.evaluate(() => { const W = document.documentElement.clientWidth; return [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > W + 0.5 && !e.closest('.table-wrap')).map((e) => `${e.tagName}.${e.className}`).slice(0, 5); });
+      assert.deepEqual(phoneWide, [], 'the manual must fit a phone screen');
       await manual.close();
       assert.match(man.title, /사용 설명서/);
       assert.ok(man.sections >= 12 && man.toc, 'every table-of-contents entry must lead to a section');
