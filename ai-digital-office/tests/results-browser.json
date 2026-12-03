@@ -1,5 +1,5 @@
 {
-  "ranAt": "2026-12-03T02:17:00.768Z",
+  "ranAt": "2026-12-03T02:40:47.949Z",
   "note": "LIVE는 모의 Claude 서버 대상. GPU 없는 헤드리스 Chromium(SwiftShader)에서 실행. 각 테스트의 ranAt은 그 테스트를 마지막으로 실행한 시각.",
   "pass": 9,
   "fail": 0,
@@ -8,131 +8,135 @@
       "id": "B01",
       "name": "화면 로드: WebGL 3D 장면, 6명 이름표, 임시 모델(PROXY) 표시, 콘솔 오류 없음",
       "status": "PASS",
-      "ms": 18873,
+      "ms": 19167,
       "data": {
         "proxyModels": 6
       },
-      "ranAt": "2026-12-03T02:17:00.758Z"
+      "ranAt": "2026-12-03T02:40:47.942Z"
     },
     {
       "id": "B02",
       "name": "DEMO 시나리오 A: 화면 조작으로 시작→회의→검증→승인 창(DEMO 표시)→승인→완료, 캐릭터가 실제로 이동",
       "status": "PASS",
-      "ms": 189244,
+      "ms": 182229,
       "data": {
         "walkedMeters": {
-          "ATLAS": 116.7,
-          "LUMI": 107.8,
-          "NOAH": 82.6,
-          "CODE": 79.4,
-          "PIXEL": 79.4,
-          "CHECK": 80.8
+          "ATLAS": 117.1,
+          "LUMI": 106.8,
+          "NOAH": 99.1,
+          "CODE": 78.7,
+          "PIXEL": 76.2,
+          "CHECK": 82.6
         },
         "maxStepM": 0.065
-      }
+      },
+      "ranAt": "2026-12-03T02:35:14.312Z"
     },
     {
       "id": "B03",
       "name": "LIVE(모의 엔드포인트): 실제 백엔드 이벤트에 따라 이동·착석·타이핑·회의·검증, 승인 전 미완료, 승인 후 완료",
       "status": "PASS",
-      "ms": 207814,
+      "ms": 198147,
       "data": {
         "apiCalls": 12,
         "restingInLoungeAtStart": [
           "ATLAS",
           "LUMI",
           "NOAH",
-          "CODE",
-          "PIXEL",
           "CHECK"
         ],
         "walkedMeters": {
-          "ATLAS": 116.9,
-          "LUMI": 45.9,
-          "NOAH": 60.1,
-          "CODE": 36.9,
-          "PIXEL": 48,
+          "ATLAS": 113.3,
+          "LUMI": 44.8,
+          "NOAH": 61.1,
+          "CODE": 24.2,
+          "PIXEL": 54,
           "CHECK": 51.9
         },
         "maxStepM": 0.065,
-        "simSteps": 4066
-      }
+        "simSteps": 3957
+      },
+      "ranAt": "2026-12-03T02:35:14.312Z"
     },
     {
       "id": "B04",
       "name": "REPLAY: 저장된 LIVE 실행을 프로젝트 관리 화면에서 재생, REPLAY로 표시, API 호출 0회",
       "status": "PASS",
-      "ms": 167606,
+      "ms": 148982,
       "data": {
         "maxStepM": 0.065
-      }
+      },
+      "ranAt": "2026-12-03T02:35:14.312Z"
     },
     {
       "id": "B05",
       "name": "카메라 8종 전환·탭 12개 열기·직원 선택(인스펙터) 시 오류 없음",
       "status": "PASS",
-      "ms": 245878,
+      "ms": 220459,
       "data": {
         "tabs": 12
-      }
+      },
+      "ranAt": "2026-12-03T02:40:47.942Z"
     },
     {
       "id": "B06",
       "name": "길찾기 내구 테스트: 6명 × 20회 무작위 실제 목적지 — 전원 도착, 벽·가구 통과 0",
       "status": "PASS",
-      "ms": 2371,
+      "ms": 2161,
       "data": {
         "commands": 120,
         "arrived": 120,
         "solidSteps": 0,
-        "marginSteps": 85,
+        "marginSteps": 81,
         "overlapSteps": 52,
-        "walkSteps": 37784,
+        "walkSteps": 37681,
         "maxTravelTimeS": 32.2
-      }
+      },
+      "ranAt": "2026-12-03T02:40:47.942Z"
     },
     {
       "id": "B07",
       "name": "성능 측정(참고): 이 환경의 FPS — GPU 없는 소프트웨어 렌더링",
       "status": "PASS",
-      "ms": 4115,
+      "ms": 3802,
       "data": {
         "fps": 1,
         "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
         "note": "실제 GPU에서의 FPS는 이 수치와 무관 — 강의용 PC에서 별도 측정 필요"
-      }
+      },
+      "ranAt": "2026-12-03T02:35:14.312Z"
     },
     {
       "id": "B08",
       "name": "미니맵·카메라 추적: 미니맵 점이 실제 캐릭터 위치를 따라가고, 미니맵 클릭으로 6명 선택, 추적 카메라가 걸어가는 직원을 따라간다",
       "status": "PASS",
-      "ms": 42745,
+      "ms": 65921,
       "data": {
         "lumiMovedM": 22.5,
         "dotPixelsOf81": {
-          "atOldPositionBefore": 22,
+          "atOldPositionBefore": 37,
           "atOldPositionAfter": 0,
-          "atNewPositionAfter": 17
+          "atNewPositionAfter": 34
         },
         "clickSelects": 6,
         "follow": {
-          "targetGapBeforeM": 0.58,
-          "checkWalkedM": 4.4,
-          "gapRightAfterWalkM": 4.2,
-          "gapAfterCameraCaughtUpM": 0.17
+          "targetGapBeforeM": 0.68,
+          "checkWalkedM": 5.7,
+          "gapRightAfterWalkM": 5.4,
+          "gapAfterCameraCaughtUpM": 0.14
         }
       },
-      "ranAt": "2026-12-03T02:17:00.758Z"
+      "ranAt": "2026-12-03T02:40:47.942Z"
     },
     {
       "id": "B09",
       "name": "오프라인 시연: 백엔드 서버·API 없이(정적 파일만) DEMO B를 화면 조작으로 시작→승인→완료, \"서버 오프라인\" 표시, API 응답 0건",
       "status": "PASS",
-      "ms": 214598,
+      "ms": 214544,
       "data": {
         "serverLabel": "서버 오프라인",
         "apiRequestsAnswered": 0,
-        "apiRequestsAttempted": 44,
+        "apiRequestsAttempted": 46,
         "events": 39,
         "artifacts": 7,
         "progress": {
@@ -140,7 +144,7 @@
           "total": 4
         }
       },
-      "ranAt": "2026-12-03T02:17:00.758Z"
+      "ranAt": "2026-12-03T02:35:14.312Z"
     }
   ]
 }

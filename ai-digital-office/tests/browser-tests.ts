@@ -312,6 +312,10 @@ async function main() {
       type H = Record<string, number>;
       // position and pixels are read in ONE page task, so nobody can move in between
       const SNAP = (id: string, at?: P) => `(() => { const q = (${PROJ})('${id}'); return { q, h: (${HIST})(${at ? JSON.stringify(at) : 'q'}) }; })()`;
+      // the minimap is redrawn once per rendered frame (≈1 per second here): only read it while LUMI stands still,
+      // otherwise the drawn dot lags behind her current position
+      const settle = async () => { let a = await ev<P>(`(${PROJ})('LUMI')`); for (let i = 0; i < 30; i++) { await sleep(2500); const b = await ev<P>(`(${PROJ})('LUMI')`); if (Math.hypot(b.x - a.x, b.z - a.z) < 0.02) return; a = b; } throw new Error('LUMI never stood still'); };
+      await settle();
       const s1 = await ev<{ q: P; h: H }>(SNAP('LUMI'));
       const p1 = s1.q;
       const dotColour = Object.entries(s1.h).sort((x, y) => y[1] - x[1])[0][0]; // the fill colour of LUMI's dot
@@ -319,7 +323,7 @@ async function main() {
       const dotBefore = near(s1.h);
       // send her to whichever of two real spots is farther away (she may already be resting in the lounge)
       await ev(`(() => { const c = window.__world.chars.LUMI, L = window.__layout; const far = [L.LOUNGE_SPOTS[0], L.CEO_VISIT[0]].sort((a, b) => Math.hypot(b.x - c.pos.x, b.z - c.pos.z) - Math.hypot(a.x - c.pos.x, a.z - c.pos.z))[0]; c.command({ spot: far, activity: 'idle', lookAt: null }); window.__world.simulate(40); })()`);
-      await sleep(3500);
+      await settle();
       const s2 = await ev<{ q: P; h: H }>(SNAP('LUMI'));
       const p2 = s2.q;
       const movedM = Math.hypot(p2.x - p1.x, p2.z - p1.z);
