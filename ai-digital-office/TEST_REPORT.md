@@ -1,7 +1,7 @@
 # TEST_REPORT — 실제 테스트 결과
 
-- 단위·통합 테스트 실행: 2026-12-03T02:42:32.490Z (Node v22.23.5) → **23 PASS / 0 FAIL**
-- 브라우저 테스트 실행: 2026-12-03T02:40:47.949Z → **9 PASS / 0 FAIL**
+- 단위·통합 테스트 실행: 2026-12-03T05:34:05.139Z (Node v22.23.5) → **25 PASS / 0 FAIL**
+- 브라우저 테스트 실행: 2026-12-03T06:00:59.395Z → **10 PASS / 0 FAIL**
 - 원본 결과: `tests/results.json`, `tests/results-browser.json` · 스크린샷: `docs/screenshots/`
 
 ## 먼저 읽어 주세요 — 이 결과의 한계
@@ -11,10 +11,11 @@
 | 실제 Anthropic API로 LIVE 실행 | **NOT TESTED** — 이 개발 환경에 API 키가 없습니다. LIVE 관련 테스트는 모두 **모의 Claude 서버**(`tests/mock-claude-server.ts`) 대상입니다. 모의 서버는 고정된 자리표시 응답을 돌려줄 뿐 AI가 아닙니다. |
 | 실제 GPU에서의 성능(FPS) | **NOT TESTED** — GPU 없는 서버의 소프트웨어 렌더링(SwiftShader)에서 약 1 FPS. 강의용 PC와 무관한 수치입니다. |
 | 사람이 눈으로 보는 품질(움직임의 자연스러움, 화면 가독성) | **NOT TESTED** — 자동 검사는 위치·상태 수치만 확인합니다. |
-| 실사형 GLB 캐릭터 교체 | **NOT TESTED** — 넣어 볼 GLB 파일이 없었습니다. |
+| 실사형 GLB 캐릭터 탑재 | **PASS** — B01: 직원 6명 + 대표(양일동) 모두 GLB 모델로 표시, 임시 모델 0명. B01이 GLB 로드를 기다린 뒤 같은 화면에서 B02 이후 테스트가 이어집니다. |
+| 직원 이름 변경 | **PASS** — U07(이름 규칙·문장 속 이름 치환·조사 보정), I17(서버 저장·재시작 후 유지·LIVE 프롬프트 전달·감사 기록), B10(실제 화면에서 이름 변경 → 3D 이름표·책상 명패·직원 목록·로그 반영, 업무 진행 중 변경, 새로고침 후 유지, 기본 이름 복원). 모니터·회의실 화면 속 글자와 음성 낭독의 새 이름 반영은 코드로만 연결했고 자동 판독은 하지 않았습니다(**NOT TESTED**). |
 | n8n·Notion·Webhook 실제 전송, 브라우저 음성(TTS), Windows/macOS, Safari/Firefox | **NOT TESTED** |
-| 실사형 고품질 캐릭터 (요구사항) | **FAIL(미충족)** — 현재 임시 3D 모델(PROXY). |
-| 첨부 사무실 이미지 반영 (요구사항) | **BLOCKED** — 이미지가 전달되지 않았습니다. |
+| 실사형 캐릭터의 품질 (요구사항) | **부분 충족** — 사진 텍스처 기반의 게임 품질 실사형(캐릭터당 삼각형 약 8천 개). 초실사·한국인 스캔 모델이 아니며, 실제 인물의 얼굴을 복제하지 않았습니다. 화질은 GPU 있는 PC에서 사람이 봐야 최종 판단 가능(**NOT TESTED**). |
+| 사무실 디자인 (요구사항: 강남 최고급 사무실) | **구현** — 참고 이미지 없이 직접 디자인. 자동 테스트는 렌더링 오류·길찾기만 확인하며, "고급스러움"은 사람이 판단할 항목입니다(**NOT TESTED**). |
 
 ## 인수 테스트 01~20 판정
 
@@ -22,10 +23,10 @@
 
 | TEST | 질문 | 판정 | 근거·비고 |
 |---|---|---|---|
-| 01 | 사무실이 실제 3D 공간으로 렌더링되는가? | **PASS** | B01: 실제 Chromium에서 WebGL 2 장면 렌더링, 콘솔 오류 0. 스크린샷 `docs/screenshots/01-overview-idle.jpg`. 단, **GPU 없는 소프트웨어 렌더링(1 FPS)** 에서 확인. "실사형" 품질은 아래 별도 판정. |
-| 02 | 직원 6명이 독립적인 캐릭터로 존재하는가? | **PASS** | B01: 캐릭터 6명·이름표 6개. B06: 6명이 각자 다른 목적지로 독립 이동(120/120 도착). **외형은 임시 3D 모델(PROXY)** — 화면에 상시 표시. |
+| 01 | 사무실이 실제 3D 공간으로 렌더링되는가? | **PASS** | B01: 실제 Chromium에서 WebGL 2 장면 렌더링, 콘솔 오류 0. 스크린샷 `docs/screenshots/01-overview-idle.jpg`. 단, **GPU 없는 소프트웨어 렌더링(1 FPS)** 에서 확인. 사무실은 강남 최고급 사옥 콘셉트로 직접 디자인(코드 생성 재질). "실사형" 품질은 아래 별도 판정. |
+| 02 | 직원 6명이 독립적인 캐릭터로 존재하는가? | **PASS** | B01: 캐릭터 6명·이름표 6개. B06: 6명이 각자 다른 목적지로 독립 이동(120/120 도착). **외형은 실사형 GLB(Microsoft Rocketbox, MIT)** — B01에서 직원 6명 + 대표 모두 GLB로 표시됨을 확인. |
 | 03 | 직원이 자연스럽게 걷고 앉고 일어서는가? | **NOT TESTED** | 기계적 요건은 PASS — 순간이동 없음(한 스텝 최대 이동 0.065 m), 걷기→앉기→작업→일어서기 상태 전환 발생(B02·B03), 발걸음은 이동 거리로 진행. 그러나 **"자연스러움"은 사람이 실제 프레임 속도로 봐야 판단 가능**한데 이 환경은 1 FPS라 육안 평가를 못 했습니다. 강의용 PC에서 확인 필요. |
-| 04 | 직원이 벽이나 가구를 통과하지 않는가? | **PASS** | B06: 무작위 이동 37,681 걸음 스텝 중 벽·가구 본체 진입 0회. B02·B03 실제 업무 흐름 중에도 0회. U01: 모든 실제 목적지 쌍에 경로 존재. 참고: 걷는 직원끼리 0.3 m 이내로 스친 스텝 52회(0.14%) — 5초 이상 막혔을 때 좁혀 지나가는 동작. |
+| 04 | 직원이 벽이나 가구를 통과하지 않는가? | **PASS** | B06: 무작위 이동 38,462 걸음 스텝 중 벽·가구 본체 진입 0회. B02·B03 실제 업무 흐름 중에도 0회. U01: 모든 실제 목적지 쌍에 경로 존재. 참고: 걷는 직원끼리 0.3 m 이내로 스친 스텝 52회(0.14%) — 5초 이상 막혔을 때 좁혀 지나가는 동작. |
 | 05 | 직원이 업무 상태에 따라 실제 위치를 변경하는가? | **PASS** | B03: 지시 수신→ATLAS가 대표실로, 배정→ATLAS가 담당자 4명 자리 방문, 회의→참석자 3명만 회의실 착석(비참석자는 들어가지 않음), 실행→각자 책상에서 작업, 협업→NOAH가 LUMI 자리 방문, 수정 요청→CHECK가 LUMI 자리 방문, 승인 대기→ATLAS가 대표실로. |
 | 06 | 직원별 카메라 추적이 작동하는가? | **PASS** | B08: 추적 카메라 목표점이 걸어가는 직원을 따라감(직원이 5.7 m 이동 → 간격 5.4 m → 카메라가 따라잡아 0.14 m). B05: 카메라 8종 전환 오류 0. |
 | 07 | 미니맵과 실제 캐릭터 위치가 일치하는가? | **PASS** | B08: 직원을 22.5 m 이동시키자 미니맵의 점이 옛 위치에서 사라지고 새 위치에 그려짐(픽셀 검사). 미니맵에서 각 직원의 실제 위치를 클릭하면 그 직원이 선택됨(6/6). |
@@ -59,6 +60,7 @@ BLOCKED 6개 항목(08·09·11·12·13·15)은 모두 같은 이유(API 키 없�
 | U04 | 스킬: SKILL.md 내보내기 → 가져오기 왕복 시 내용 보존 | PASS |
 | U05 | 요금: 공개 단가로 비용 계산, 모르는 모델은 "알 수 없음"으로 표시(추정으로 채우지 않음) | PASS |
 | U06 | Claude 래퍼: 동일 요청 캐시(2번째는 API 미호출·비용 0), 일시 오류 재시도, fallbacks 거부 시 자동 제외 | PASS |
+| U07 | 직원 이름 변경: ID는 그대로·표시 이름만 변경, 문장 속 이름 치환(조사 보정), 잘못된 이름 거부, 기본 이름 복원 | PASS |
 | I01 | 상태 확인: LIVE 사용 가능·모의 엔드포인트로 표시, 응답에 키 미포함 | PASS |
 | I02 | 입력 검증: 너무 짧은 지시 거부(400) | PASS |
 | I03 | LIVE 전체 흐름: 지시→계획→배정→회의→병렬 실행→검증→수정→통합→승인 대기 | PASS |
@@ -75,21 +77,23 @@ BLOCKED 6개 항목(08·09·11·12·13·15)은 모두 같은 이유(API 키 없�
 | I14 | 연결 표시: 설정되지 않은 서비스는 절대 "연결됨"으로 표시하지 않는다 | PASS |
 | I15 | 예산 초과: 호출 전 예산 검사 → 대표 승인 요청(budget) → 반려 시 중단 | PASS |
 | I16 | API 키 없음: LIVE 실행 거부(400)·연결 상태 "미설정" — DEMO로 안내 | PASS |
+| I17 | 직원 이름 변경(서버): 저장·검증·감사 기록, LIVE 프롬프트에 새 이름 전달(이벤트는 ID 유지), 서버 재시작 후에도 유지, 기본값 복원 | PASS |
 | S01 | 저장소: 소스·문서·빌드 결과물에 비밀키 형태 문자열이 없다, .env는 git 추적 제외 | PASS |
 
 ### 브라우저 (`npm run test:browser`) — 실제 Chromium, 화면 조작
 
 | ID | 내용 | 결과 | 측정값 |
 |---|---|---|---|
-| B01 | 화면 로드: WebGL 3D 장면, 6명 이름표, 임시 모델(PROXY) 표시, 콘솔 오류 없음 | PASS | `{"proxyModels": 6}` |
-| B02 | DEMO 시나리오 A: 화면 조작으로 시작→회의→검증→승인 창(DEMO 표시)→승인→완료, 캐릭터가 실제로 이동 | PASS | `{"walkedMeters": {"ATLAS": 117.1, "LUMI": 106.8, "NOAH": 99.1, "CODE": 78.7, "PIXEL": 76.2, "CHECK": 82.6}, "maxStepM": 0.065}` |
-| B03 | LIVE(모의 엔드포인트): 실제 백엔드 이벤트에 따라 이동·착석·타이핑·회의·검증, 승인 전 미완료, 승인 후 완료 | PASS | `{"apiCalls": 12, "restingInLoungeAtStart": ["ATLAS", "LUMI", "NOAH", "CHECK"], "walkedMeters": {"ATLAS": 113.3, "LUMI": 44.8, "NOAH": 61.1, "CODE": 24.2, "PIXEL": 54, "CHECK": 51.9}, "maxStepM": 0.065, "simSteps": 3957}` |
+| B01 | 화면 로드: WebGL 3D 장면, 6명 이름표, 실사형 GLB 7종(대표+직원 6) 탑재·임시 모델 0, 콘솔 오류 없음 | PASS | `{"glbModels": 7, "proxyModels": 0}` |
+| B02 | DEMO 시나리오 A: 화면 조작으로 시작→회의→검증→승인 창(DEMO 표시)→승인→완료, 캐릭터가 실제로 이동 | PASS | `{"walkedMeters": {"ATLAS": 107.3, "LUMI": 108.4, "NOAH": 76.5, "CODE": 49.4, "PIXEL": 55.2, "CHECK": 55}, "maxStepM": 0.065}` |
+| B03 | LIVE(모의 엔드포인트): 실제 백엔드 이벤트에 따라 이동·착석·타이핑·회의·검증, 승인 전 미완료, 승인 후 완료 | PASS | `{"apiCalls": 12, "restingInLoungeAtStart": ["ATLAS", "LUMI", "NOAH", "CHECK"], "walkedMeters": {"ATLAS": 118.7, "LUMI": 44.3, "NOAH": 60.8, "CODE": 26.7, "PIXEL": 54, "CHECK": 53.8}, "maxStepM": 0.065, "simSteps": 4070}` |
 | B04 | REPLAY: 저장된 LIVE 실행을 프로젝트 관리 화면에서 재생, REPLAY로 표시, API 호출 0회 | PASS | `{"maxStepM": 0.065}` |
 | B05 | 카메라 8종 전환·탭 12개 열기·직원 선택(인스펙터) 시 오류 없음 | PASS | `{"tabs": 12}` |
-| B06 | 길찾기 내구 테스트: 6명 × 20회 무작위 실제 목적지 — 전원 도착, 벽·가구 통과 0 | PASS | `{"commands": 120, "arrived": 120, "solidSteps": 0, "marginSteps": 81, "overlapSteps": 52, "walkSteps": 37681, "maxTravelTimeS": 32.2}` |
+| B06 | 길찾기 내구 테스트: 6명 × 20회 무작위 실제 목적지 — 전원 도착, 벽·가구 통과 0 | PASS | `{"commands": 120, "arrived": 120, "solidSteps": 0, "marginSteps": 86, "overlapSteps": 52, "walkSteps": 38462, "maxTravelTimeS": 32.2}` |
+| B08 | 미니맵·카메라 추적: 미니맵 점이 실제 캐릭터 위치를 따라가고, 미니맵 클릭으로 6명 선택, 추적 카메라가 걸어가는 직원을 따라간다 | PASS | `{"lumiMovedM": 22.5, "dotPixelsOf81": {"atOldPositionBefore": 37, "atOldPositionAfter": 0, "atNewPositionAfter": 33}, "clickSelects": 6, "follow": {"targetGapBeforeM": 0.67, "checkWalkedM": 5.7, "gapRightAfterWalkM": 5.4, "gapAfterCameraCaughtUpM": 0.14}}` |
+| B10 | 직원 이름 변경: 직원 관리 화면에서 이름을 바꾸면 3D 이름표·명패·패널·로그에 즉시 반영, 업무 진행 중에도 변경 가능(순간이동 없음), 서버·새로고침 후 유지, 기본 이름 복원 | PASS | `{"renamedWhileIdle": "LUMI→서연", "renamedWhileRunning": "ATLAS→김민준", "duplicateRefused": true, "keptAfterReload": true, "restoredDefaults": true}` |
+| B09 | 오프라인 시연: 백엔드 서버·API 없이(정적 파일만) DEMO B를 화면 조작으로 시작→승인→완료, "서버 오프라인" 표시, API 응답 0건 | PASS | `{"serverLabel": "서버 오프라인", "apiRequestsAnswered": 0, "apiRequestsAttempted": 79, "events": 39, "artifacts": 7, "progress": {"done": 4, "total": 4}}` |
 | B07 | 성능 측정(참고): 이 환경의 FPS — GPU 없는 소프트웨어 렌더링 | PASS | `{"fps": 1, "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)", "note": "실제 GPU에서의 FPS는 이 수치와 무관 — 강의용 PC에서 별도 측정 필요"}` |
-| B08 | 미니맵·카메라 추적: 미니맵 점이 실제 캐릭터 위치를 따라가고, 미니맵 클릭으로 6명 선택, 추적 카메라가 걸어가는 직원을 따라간다 | PASS | `{"lumiMovedM": 22.5, "dotPixelsOf81": {"atOldPositionBefore": 37, "atOldPositionAfter": 0, "atNewPositionAfter": 34}, "clickSelects": 6, "follow": {"targetGapBeforeM": 0.68, "checkWalkedM": 5.7, "gapRightAfterWalkM": 5.4, "gapAfterCameraCaughtUpM": 0.14}}` |
-| B09 | 오프라인 시연: 백엔드 서버·API 없이(정적 파일만) DEMO B를 화면 조작으로 시작→승인→완료, "서버 오프라인" 표시, API 응답 0건 | PASS | `{"serverLabel": "서버 오프라인", "apiRequestsAnswered": 0, "apiRequestsAttempted": 46, "events": 39, "artifacts": 7, "progress": {"done": 4, "total": 4}}` |
 
 참고: B03은 모의 서버 응답 지연을 4초로 설정해 실행합니다(실제 Claude 호출은 보통 수 초~수십 초). 지연이 거의 없는 모의 응답에서는 업무가 걷는 속도보다 빨리 끝나 직원이 회의에 늦게 도착하는 것을 확인했고, 이 경우에도 순간이동 없이 빠른 걸음·동작 단축으로 따라가도록 했습니다.
 
@@ -111,6 +115,8 @@ BLOCKED 6개 항목(08·09·11·12·13·15)은 모두 같은 이유(API 키 없�
 | 12 | n8n 워크플로 생성 요청에 임의 JSON을 보낼 수 있었음 | 권한 검사 없음 | CODE의 결과물에서 추출한 JSON만 허용, 대표 승인 필수 |
 | 13 | `npm start`가 Windows에서 실행되지 않는 형식(`NODE_ENV=...`) | 셸 전용 문법 | 제거(불필요) |
 | 14 | 가까운 카메라에서 이름표·말풍선이 일시정지 등 상단 버튼을 덮음 | 이름표 레이어의 쌓임 순서 | 이름표를 표시줄 아래로 |
+| 15 | 업무가 시작된 뒤 실사형 모델이 늦게 로드되면 직원이 자기 책상으로 순간이동 | 모델 교체 시 초기 배치 함수를 다시 호출 | 교체 시 위치·자세 유지(순간이동 없음) |
+| 16 | 모델 7개를 동시에 읽으면 저사양에서 화면이 오래 멈춰 단추가 눌리지 않음 | 동시 디코딩 | 한 명씩 차례로 로드 |
 
 ## 다시 실행하는 방법
 
