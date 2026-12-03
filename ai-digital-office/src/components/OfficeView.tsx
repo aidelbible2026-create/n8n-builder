@@ -6,6 +6,7 @@ import { useStore, type CameraMode } from '../state/store';
 import { AGENT_IDS } from '../../shared/types';
 import { CONCEPTS, SDAIL } from '../../shared/education';
 import { MODE_INFO } from '../ui';
+import * as layout from '../office3d/layout';
 
 let worldRef: World | null = null;
 export const getWorld = () => worldRef;
@@ -59,6 +60,7 @@ export function OfficeView() {
     world.loadRealisticModels().then((kinds) => { useStore.getState().set({ modelKinds: kinds }); updateLabels(); }).catch(() => {});
     (window as unknown as { __world: World; __director: Director }).__world = world;
     (window as unknown as { __world: World; __director: Director }).__director = director;
+    (window as unknown as { __layout: typeof layout }).__layout = layout;
     return () => { unsub(); ro.disconnect(); world.dispose(); worldRef = null; };
   }, []);
 

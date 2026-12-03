@@ -22,18 +22,18 @@ export const WALLS: WallSeg[] = [
   { a: [14, -9], b: [14, 9], kind: 'solid' },
   { a: [-14, 9], b: [-2, 9], kind: 'solid' },
   { a: [2, 9], b: [14, 9], kind: 'solid' },
-  // meeting room (x -14..-6, z -9..-2), door on east side z -4.4..-3.0
-  { a: [-6, -9], b: [-6, -4.4], kind: 'glass' },
-  { a: [-6, -3.0], b: [-6, -2], kind: 'glass' },
+  // meeting room (x -14..-6, z -9..-2), door on east side z -4.7..-2.9
+  { a: [-6, -9], b: [-6, -4.7], kind: 'glass' },
+  { a: [-6, -2.9], b: [-6, -2], kind: 'glass' },
   { a: [-14, -2], b: [-6, -2], kind: 'glass' },
   // CEO office (x 6..14, z -9..-2), door on west side
-  { a: [6, -9], b: [6, -4.4], kind: 'glass' },
-  { a: [6, -3.0], b: [6, -2], kind: 'glass' },
+  { a: [6, -9], b: [6, -4.7], kind: 'glass' },
+  { a: [6, -2.9], b: [6, -2], kind: 'glass' },
   { a: [6, -2], b: [14, -2], kind: 'glass' },
-  // server / archive room (x 8..14, z 2.5..9), door on west side z 4.6..6.0
+  // server / archive room (x 8..14, z 2.5..9), door on west side z 4.4..6.2
   { a: [8, 2.5], b: [14, 2.5], kind: 'solid' },
-  { a: [8, 2.5], b: [8, 4.6], kind: 'glass' },
-  { a: [8, 6.0], b: [8, 9], kind: 'glass' },
+  { a: [8, 2.5], b: [8, 4.4], kind: 'glass' },
+  { a: [8, 6.2], b: [8, 9], kind: 'glass' },
 ];
 
 /** Static furniture footprints that block walking. */
@@ -90,7 +90,7 @@ export const ROOMS: { id: LocationId | 'OPEN'; label: string; rect: Rect; color:
 ];
 
 // ── Spots ─────────────────────────────────────────────
-const SEAT_OFFSET = 0.78; // distance from desk centre to seated hips
+const SEAT_OFFSET = 0.72; // distance from desk centre to seated hips
 
 export function deskSeat(agent: AgentId): Spot {
   const d = DESKS.find((x) => x.agent === agent)!;

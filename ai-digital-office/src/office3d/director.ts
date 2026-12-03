@@ -338,7 +338,7 @@ export class Director {
   }
 
   debugQueues() {
-    return Object.fromEntries(AGENT_IDS.map((id) => [id, { q: this.q[id].queue.length, cur: this.q[id].current?.tag, act: this.world.chars[id].activityNow, phase: this.world.chars[id].phase }]));
+    return Object.fromEntries(AGENT_IDS.map((id) => { const c = this.world.chars[id]; const Q = this.q[id]; return [id, { q: Q.queue.length, cur: Q.current?.tag, arrived: Q.arrivedAt, curSpot: Q.current ? [+Q.current.spot.x.toFixed(2), +Q.current.spot.z.toFixed(2)] : null, pos: [+c.pos.x.toFixed(2), +c.pos.z.toFixed(2)], act: c.activityNow, phase: c.phase }]; }));
   }
 }
 

@@ -39,6 +39,8 @@ export class World {
   private raf = 0;
   private camTween: { from: Shot; to: Shot; t: number; dur: number } | null = null;
   cameraMode: CameraMode = 'overview';
+  /** simulation speed multiplier (DEMO/REPLAY playback speed; always 1 in LIVE) */
+  timeScale = 1;
   follow: AgentId | null = null;
   onPick: (id: AgentId | null) => void = () => {};
   onTick: (dt: number) => void = () => {};
@@ -208,7 +210,9 @@ export class World {
     const head = c.headWorldPosition(new THREE.Vector3());
     const fwd = new THREE.Vector3(Math.sin(c.yaw), 0, Math.cos(c.yaw));
     if (close) {
-      return { pos: head.clone().add(fwd.clone().multiplyScalar(1.25)).add(new THREE.Vector3(0.35, 0.05, 0)), target: head.clone().add(new THREE.Vector3(0, -0.08, 0)) };
+      // 3/4 side view (a seated worker's front is blocked by the monitor)
+      const right = new THREE.Vector3(Math.cos(c.yaw), 0, -Math.sin(c.yaw));
+      return { pos: head.clone().add(right.multiplyScalar(1.05)).add(fwd.clone().multiplyScalar(0.6)).add(new THREE.Vector3(0, 0.12, 0)), target: head.clone().add(new THREE.Vector3(0, -0.15, 0)) };
     }
     return { pos: head.clone().add(fwd.clone().multiplyScalar(-3.2)).add(new THREE.Vector3(1.2, 1.8, 0)), target: head.clone().add(new THREE.Vector3(0, -0.4, 0)) };
   }
@@ -264,14 +268,28 @@ export class World {
   private loop = () => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
-    const dt = Math.min(0.05, this.clock.getDelta());
-    this.fpsAcc.n++; this.fpsAcc.t += dt;
+    const real = this.clock.getDelta();
+    this.fpsAcc.n++; this.fpsAcc.t += real;
     if (this.fpsAcc.t > 1) { this.fpsAcc.fps = Math.round(this.fpsAcc.n / this.fpsAcc.t); this.fpsAcc.n = 0; this.fpsAcc.t = 0; }
+    // Simulation runs in fixed sub-steps so that slow GPUs (low FPS) do not slow
+    // the office down; timeScale follows the DEMO/REPLAY playback speed.
+    const dt = Math.min(0.1, real);
+    const simTotal = Math.min(0.6, real) * this.timeScale;
+    const steps = Math.max(1, Math.ceil(simTotal / 0.04));
+    const h = simTotal / steps;
     const list = AGENT_IDS.map((id) => this.chars[id]);
-    this.onTick(dt);
-    for (const c of list) c.update(dt, list, this.camera);
+    for (let i = 0; i < steps; i++) {
+      this.onTick(h);
+      for (const c of list) c.update(h, list, this.camera);
+    }
     const now = performance.now();
-    for (const id of AGENT_IDS) { const L = this.labels[id]; if (L.bubbleUntil && now > L.bubbleUntil) { L.bubble.classList.remove('show'); L.bubbleUntil = 0; } }
+    for (const id of AGENT_IDS) {
+      const L = this.labels[id];
+      if (L.bubbleUntil && now > L.bubbleUntil) { L.bubble.classList.remove('show'); L.bubbleUntil = 0; }
+      // far away → compact name tag (avoids overlapping labels in the overview)
+      const far = this.camera.position.distanceTo(this.chars[id].pos) > 11 && !L.el.classList.contains('selected');
+      if (far !== L.el.classList.contains('compact')) L.el.classList.toggle('compact', far);
+    }
 
     // camera
     if (this.camTween) {
@@ -313,6 +331,16 @@ export class World {
     else this.renderer.render(this.scene, this.camera);
     this.labelRenderer.render(this.scene, this.camera);
   };
+
+  /** Test/debug helper: advance the simulation without rendering (used by the navigation soak test). */
+  simulate(seconds: number, h = 0.04, onStep?: () => void) {
+    const list = AGENT_IDS.map((id) => this.chars[id]);
+    for (let t = 0; t < seconds; t += h) {
+      this.onTick(h);
+      for (const c of list) c.update(h, list, this.camera);
+      onStep?.();
+    }
+  }
 
   dispose() {
     this.disposed = true;

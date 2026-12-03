@@ -86,6 +86,7 @@ class ClientEngine {
     S.reset();
     S.set({ run: { id: r.id, mode: r.mode, title: r.title, instruction: r.instruction, status: 'in_progress', startedAt: new Date().toISOString(), replayOf: r.replayOf ?? null, progress: null, plan: null }, paused: false });
     this.director?.resetPositions();
+    this.syncTimeScale();
   }
 
   private stopLocalSources() {
@@ -169,6 +170,13 @@ class ClientEngine {
   setSpeed(s: number) {
     useStore.getState().set({ speed: s });
     this.demo?.setSpeed(s);
+    this.syncTimeScale();
+  }
+  /** Characters move at the playback speed in DEMO/REPLAY; LIVE is always real time. */
+  private syncTimeScale() {
+    if (!this.world) return;
+    const S = useStore.getState();
+    this.world.timeScale = S.run && S.run.mode !== 'live' ? Math.min(3, S.speed) : 1;
   }
   async stop() {
     const m = this.mode;
@@ -181,6 +189,7 @@ class ClientEngine {
     S.reset();
     S.set({ run: null, paused: false });
     this.director?.resetPositions();
+    this.syncTimeScale();
   }
   async approve(approvalId: string, approved: boolean, comment = '') {
     const m = this.mode;

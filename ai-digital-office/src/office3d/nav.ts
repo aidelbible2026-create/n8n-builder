@@ -12,6 +12,8 @@ export class NavGrid {
   readonly w: number;
   readonly h: number;
   readonly blocked: Uint8Array;
+  /** un-inflated obstacles (real walls / furniture bodies) — nobody may ever stand inside these */
+  readonly solid: Uint8Array;
 
   constructor() {
     this.w = Math.round((FLOOR.maxX - FLOOR.minX) / CELL);
@@ -24,7 +26,15 @@ export class NavGrid {
     }
     for (const wseg of WALLS) this.blockSegment(wseg.a, wseg.b, 0.08 + RADIUS);
     for (const f of FURNITURE) this.blockRect(f.rect.x0 - RADIUS, f.rect.z0 - RADIUS, f.rect.x1 + RADIUS, f.rect.z1 + RADIUS);
+    // real bodies (small margin only)
+    const inflated = this.blocked;
+    this.solid = new Uint8Array(this.w * this.h);
+    (this as { blocked: Uint8Array }).blocked = this.solid;
+    for (const wseg of WALLS) this.blockSegment(wseg.a, wseg.b, 0.1);
+    for (const f of FURNITURE) this.blockRect(f.rect.x0 + 0.05, f.rect.z0 + 0.05, f.rect.x1 - 0.05, f.rect.z1 - 0.05);
+    (this as { blocked: Uint8Array }).blocked = inflated;
   }
+  isSolidWorld(x: number, z: number) { const c = this.toCell(x, z); return !this.inBounds(c.i, c.j) || !!this.solid[c.j * this.w + c.i]; }
 
   toCell(x: number, z: number) {
     return { i: Math.floor((x - FLOOR.minX) / CELL), j: Math.floor((z - FLOOR.minZ) / CELL) };

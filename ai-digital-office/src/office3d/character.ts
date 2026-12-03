@@ -46,6 +46,12 @@ export class Character {
   private approach = new THREE.Vector3();
   private seatSpot: Spot | null = null;
   private blocked = 0;
+  private blockedTotal = 0;
+  private stuckT = 0;
+  private squeezeT = 0;
+  private stuckCount = 0;
+  private ghostT = 0;
+  private others: Character[] = [];
   private nextBlink = 2;
   private blinkT = -1;
   private nodT = -1;
@@ -107,7 +113,9 @@ export class Character {
   /** Give a new command. If seated elsewhere, the character stands up first. */
   command(c: MoveCommand) {
     const sp = c.spot;
-    const same = this.cmd && Math.hypot(this.cmd.spot.x - sp.x, this.cmd.spot.z - sp.z) < 0.05 && !!this.cmd.spot.sit === !!sp.sit;
+    const near = (s: Spot | null | undefined) => !!s && Math.hypot(s.x - sp.x, s.z - sp.z) < 0.05 && !!s.sit === !!sp.sit;
+    // already seated in exactly this seat (e.g. placed at the desk at start-up) → just change activity
+    const same = near(this.cmd?.spot) || (this.phase === 'seated' && near(this.seatSpot)) || (this.phase === 'standing' && !sp.sit && Math.hypot(this.pos.x - sp.x, this.pos.z - sp.z) < 0.08);
     this.lookTarget = c.lookAt ?? null;
     if (same && (this.phase === 'seated' || this.phase === 'standing' || this.phase === 'walking' || this.phase === 'sitting_down')) {
       this.cmd = c;
@@ -147,7 +155,18 @@ export class Character {
   private planTo(sp: Spot, avoid?: (i: number, j: number) => boolean) {
     const goal = sp.sit ? this.approachFor(sp) : new THREE.Vector3(sp.x, 0, sp.z);
     this.approach.copy(goal);
-    const p = this.nav.findPath(this.pos.x, this.pos.z, goal.x, goal.z, avoid);
+    // stationary colleagues (seated / standing) are obstacles to walk around
+    const still = this.others.filter((o) => o !== this && o.phase !== 'walking' && o.phase !== 'turning');
+    const own = this.nav.toCell(this.pos.x, this.pos.z), gc = this.nav.toCell(goal.x, goal.z);
+    const occ = still.map((o) => this.nav.toCell(o.pos.x, o.pos.z));
+    const people = (i: number, j: number) => {
+      if (Math.abs(i - own.i) <= 2 && Math.abs(j - own.j) <= 2) return false; // never trap ourselves
+      if (Math.abs(i - gc.i) <= 1 && Math.abs(j - gc.j) <= 1) return false;
+      return occ.some((c) => Math.abs(c.i - i) <= 2 && Math.abs(c.j - j) <= 2) || (!!avoid && avoid(i, j));
+    };
+    let p = this.nav.findPath(this.pos.x, this.pos.z, goal.x, goal.z, people);
+    if (!p) p = this.nav.findPath(this.pos.x, this.pos.z, goal.x, goal.z, avoid);
+    if (!p) p = this.nav.findPath(this.pos.x, this.pos.z, goal.x, goal.z);
     if (!p || p.length < 2) {
       // already there (or unreachable) → just turn
       this.path = [];
@@ -176,6 +195,7 @@ export class Character {
   }
 
   update(dt: number, others: Character[], camera?: THREE.Camera) {
+    this.others = others;
     const a = this.anim;
     a.t += dt;
     let desiredYaw = this.yaw;
@@ -209,7 +229,8 @@ export class Character {
           if (od > 1.1 || od < 1e-4) continue;
           const ahead = (ox * fwdX + oz * fwdZ) / od;
           if (ahead > 0.35) {
-            if (od < 0.62) stop = true;
+            const still = o.phase === 'seated' || o.phase === 'sitting_down' || o.phase === 'standing_up';
+            if (od < (still ? 0.42 : 0.62) && this.squeezeT <= 0) stop = true;
             const side = (ox * fwdZ - oz * fwdX) > 0 ? -1 : 1; // steer away laterally
             const k = (1.1 - od) * ahead;
             sideX += side * fwdZ * k; sideZ += side * -fwdX * k;
@@ -224,13 +245,21 @@ export class Character {
         if (stop) {
           targetSpeed = 0;
           this.blocked += dt;
-          if (this.blocked > 1.6 && this.cmd) {
-            // re-plan around standing people
+          this.blockedTotal += dt;
+          // last resort after 5 s of waiting: squeeze past for a few seconds (guarantees progress)
+          if (this.blockedTotal >= 5) { this.squeezeT = 3; this.blockedTotal = 0; }
+          if (this.blocked > 1.2 && this.cmd) {
+            // re-plan around everyone who is in the way right now
             const occ = others.filter((o) => o !== this).map((o) => this.nav.toCell(o.pos.x, o.pos.z));
+            const keep = this.blockedTotal;
             this.planTo(this.cmd.spot, (i, j) => occ.some((c) => Math.abs(c.i - i) <= 2 && Math.abs(c.j - j) <= 2));
-            this.blocked = 0;
+            this.blockedTotal = keep;
           }
-        } else this.blocked = 0;
+        } else {
+          this.blocked = 0;
+          this.blockedTotal = Math.max(0, this.blockedTotal - dt * 0.25);
+        }
+        this.squeezeT = Math.max(0, this.squeezeT - dt);
         break;
       }
       case 'turning': {
@@ -286,8 +315,35 @@ export class Character {
     if (this.phase === 'walking' && this.speed > 0) {
       const step = this.speed * dt;
       const nx = this.pos.x + Math.sin(this.yaw) * step, nz = this.pos.z + Math.cos(this.yaw) * step;
-      if (this.nav.isFreeWorld(nx, nz) || !this.nav.isFreeWorld(this.pos.x, this.pos.z)) { this.pos.x = nx; this.pos.z = nz; }
-      this.distWalked += step;
+      let moved = true;
+      let bump = false;
+      if (this.squeezeT <= 0) {
+        for (const o of this.others) {
+          if (o === this || o.phase === 'seated') continue;
+          const d0 = Math.hypot(o.pos.x - this.pos.x, o.pos.z - this.pos.z), d1 = Math.hypot(o.pos.x - nx, o.pos.z - nz);
+          if (d1 < 0.4 && d1 < d0) { bump = true; break; }
+        }
+      }
+      if (bump) { this.speed = 0; this.blocked += dt; this.blockedTotal += dt; if (this.blockedTotal >= 5) { this.squeezeT = 3; this.blockedTotal = 0; } }
+      else if (this.nav.isFreeWorld(nx, nz) || ((this.ghostT > 0 || !this.nav.isFreeWorld(this.pos.x, this.pos.z)) && !this.nav.isSolidWorld(nx, nz))) { this.pos.x = nx; this.pos.z = nz; }
+      // slide along the obstacle (only if that axis actually makes progress)
+      else if (Math.abs(nx - this.pos.x) > step * 0.25 && this.nav.isFreeWorld(nx, this.pos.z)) this.pos.x = nx;
+      else if (Math.abs(nz - this.pos.z) > step * 0.25 && this.nav.isFreeWorld(this.pos.x, nz)) this.pos.z = nz;
+      else moved = false;
+      this.ghostT = Math.max(0, this.ghostT - dt);
+      if (bump) { /* waiting for a colleague to pass */ }
+      else if (moved) { this.distWalked += step; this.stuckT = 0; }
+      else {
+        // clipped an inflated corner (turn radius / avoidance pushed us off the path) → re-plan from here
+        this.stuckT += dt;
+        if (this.stuckT > 0.4 && this.cmd) {
+          this.stuckT = 0;
+          this.stuckCount++;
+          this.planTo(this.cmd.spot);
+          // the planned path is in free space; if we still cannot follow it, step through the corner
+          if (this.stuckCount >= 2) { this.ghostT = 0.8; this.stuckCount = 0; }
+        }
+      }
     }
     // walk phase is driven by distance travelled → feet don't slide
     const stride = 1.38 * (this.rig.height / 1.75);
@@ -357,6 +413,7 @@ export class Character {
   }
 
   private arrive() {
+    this.blockedTotal = 0; this.stuckCount = 0;
     const c = this.cmd;
     if (!c) return;
     this.actTarget = c.activity;

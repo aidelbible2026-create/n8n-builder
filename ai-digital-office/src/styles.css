@@ -78,7 +78,7 @@ h4 { font-size: 14px; color: var(--muted); text-transform: none; }
 .clock { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 16px; }
 
 /* ── 3D view */
-.office-view { position: absolute; inset: 0; overflow: hidden; background: #cfdbe6; }
+.office-view { position: absolute; inset: 0; overflow: hidden; background: #cfdbe6; z-index: 0; isolation: isolate; }
 .gl-host { position: absolute; inset: 0; }
 .gl-host canvas { display: block; }
 .label-layer { position: absolute; inset: 0; pointer-events: none; }
@@ -91,6 +91,8 @@ h4 { font-size: 14px; color: var(--muted); text-transform: none; }
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); backdrop-filter: blur(4px);
 }
 .agent-label.selected { outline: 2px solid #fff; }
+.agent-label.compact .al-task, .agent-label.compact .al-tool, .agent-label.compact .al-title { display: none; }
+.agent-label.compact { padding: 2px 6px; }
 .al-top { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
 .al-top b { font-size: 14.5px; letter-spacing: 0.03em; }
 .al-title { color: #cbd5e1; font-size: 12px; }

@@ -205,11 +205,11 @@ export function buildOffice(scene: THREE.Scene): OfficeBuild {
     m2.add(scr2);
     // keyboard & mouse
     const kb = new THREE.Mesh(new RoundedBoxGeometry(0.44, 0.02, 0.14, 2, 0.006), new THREE.MeshStandardMaterial({ map: TX.keyboardTexture(), roughness: 0.6 }));
-    kb.position.set(0, 0.77, -d.facing * 0.13);
+    kb.position.set(0, 0.77, -d.facing * 0.24);
     kb.rotation.y = d.facing === 1 ? Math.PI : 0;
     kb.castShadow = true;
     g.add(kb);
-    box(0.06, 0.03, 0.1, blackMetal, d.facing * -0.33, 0.775, -d.facing * 0.13, g, 0.012);
+    box(0.06, 0.03, 0.1, blackMetal, d.facing * -0.33, 0.775, -d.facing * 0.24, g, 0.012);
     // personal items: mug, papers, plant, nameplate
     const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.1, 18), new THREE.MeshStandardMaterial({ color: AGENTS[d.agent].appearance.accent, roughness: 0.3 }));
     mug.position.set(d.facing * 0.6, 0.81, -d.facing * 0.05); mug.castShadow = true; g.add(mug);

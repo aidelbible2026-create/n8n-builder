@@ -133,10 +133,10 @@ export function synthesize(s: AnimState, rig: HumanoidRig): Pose {
     add(e.spine, k, 0.07 * (0.5 + 0.5 * sit), 0, 0);
     add(e.chest, k, 0.05, 0, 0);
     add(e.head, k, 0.18, 0, 0);
-    add(e.lUpperArm, k, -0.48, 0.12, ARM_DOWN - 1.15);
-    add(e.rUpperArm, k, -0.48, -0.12, -(ARM_DOWN - 1.15));
-    add(e.lForeArm, k, 0, -1.25 + 0.18, 0);
-    add(e.rForeArm, k, 0, 1.25 - 0.18, 0);
+    add(e.lUpperArm, k, -0.62, 0.14, ARM_DOWN - 1.15);
+    add(e.rUpperArm, k, -0.62, -0.14, -(ARM_DOWN - 1.15));
+    add(e.lForeArm, k, 0, -1.08 + 0.18, 0);
+    add(e.rForeArm, k, 0, 1.08 - 0.18, 0);
     add(e.lHand, k, 0.15 + tap, 0, -0.1);
     add(e.rHand, k, 0.15 + tap2, 0, 0.1);
     // occasional mouse reach with the right hand
