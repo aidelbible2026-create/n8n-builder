@@ -8,9 +8,9 @@
 | `ATLAS.glb` | 총괄이사 (여) | Female_Adult_15 + 얼굴·머리색·의상 보정 |
 | `LUMI.glb` | 연구팀장 (여) | Female_Adult_08 + 얼굴·의상 보정 |
 | `PIXEL.glb` | 콘텐츠팀장 (여) | Female_Adult_05 + 얼굴·머리색·의상 보정 |
-| `NOAH.glb` | 행정팀장 (남) | Business_Male_06 + 얼굴 보정 |
+| `NOAH.glb` | 행정팀장 (남) | Male_Adult_07 + 얼굴·의상 보정(검정 재킷·검정 상의) |
 | `CODE.glb` | 기술팀장 (남) | Male_Adult_06 + 얼굴·머리색·의상 보정 |
-| `CHECK.glb` | 품질관리팀장 (남) | Business_Male_01 + 얼굴 보정 |
+| `CHECK.glb` | 품질관리팀장 (남) | Business_Male_03 + 얼굴·머리색·의상 보정(검정 정장·민트 셔츠) |
 
 외모(머리 모양·옷·분위기)는 대표가 준 참고 사진의 **스타일만** 따랐습니다. 실제 인물의 얼굴은 복제하지 않았습니다.
 

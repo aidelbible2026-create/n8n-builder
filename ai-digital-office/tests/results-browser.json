@@ -1,150 +1,143 @@
 {
-  "ranAt": "2026-12-03T02:40:47.949Z",
+  "ranAt": "2026-12-03T04:25:26.177Z",
   "note": "LIVE는 모의 Claude 서버 대상. GPU 없는 헤드리스 Chromium(SwiftShader)에서 실행. 각 테스트의 ranAt은 그 테스트를 마지막으로 실행한 시각.",
-  "pass": 9,
-  "fail": 0,
+  "pass": 8,
+  "fail": 1,
   "results": [
     {
       "id": "B01",
-      "name": "화면 로드: WebGL 3D 장면, 6명 이름표, 임시 모델(PROXY) 표시, 콘솔 오류 없음",
+      "name": "화면 로드: WebGL 3D 장면, 6명 이름표, 실사형 GLB 7종(대표+직원 6) 탑재·임시 모델 0, 콘솔 오류 없음",
       "status": "PASS",
-      "ms": 19167,
+      "ms": 31174,
       "data": {
-        "proxyModels": 6
+        "glbModels": 7,
+        "proxyModels": 0
       },
-      "ranAt": "2026-12-03T02:40:47.942Z"
+      "ranAt": "2026-12-03T04:25:26.177Z"
     },
     {
       "id": "B02",
       "name": "DEMO 시나리오 A: 화면 조작으로 시작→회의→검증→승인 창(DEMO 표시)→승인→완료, 캐릭터가 실제로 이동",
       "status": "PASS",
-      "ms": 182229,
+      "ms": 201040,
       "data": {
         "walkedMeters": {
-          "ATLAS": 117.1,
-          "LUMI": 106.8,
-          "NOAH": 99.1,
-          "CODE": 78.7,
+          "ATLAS": 117.9,
+          "LUMI": 113.3,
+          "NOAH": 76.6,
+          "CODE": 60.5,
           "PIXEL": 76.2,
-          "CHECK": 82.6
+          "CHECK": 84.3
         },
         "maxStepM": 0.065
       },
-      "ranAt": "2026-12-03T02:35:14.312Z"
+      "ranAt": "2026-12-03T04:25:26.177Z"
     },
     {
       "id": "B03",
       "name": "LIVE(모의 엔드포인트): 실제 백엔드 이벤트에 따라 이동·착석·타이핑·회의·검증, 승인 전 미완료, 승인 후 완료",
       "status": "PASS",
-      "ms": 198147,
+      "ms": 208342,
       "data": {
         "apiCalls": 12,
         "restingInLoungeAtStart": [
           "ATLAS",
           "LUMI",
           "NOAH",
+          "CODE",
+          "PIXEL",
           "CHECK"
         ],
         "walkedMeters": {
-          "ATLAS": 113.3,
-          "LUMI": 44.8,
-          "NOAH": 61.1,
-          "CODE": 24.2,
-          "PIXEL": 54,
-          "CHECK": 51.9
+          "ATLAS": 113,
+          "LUMI": 48.6,
+          "NOAH": 59.9,
+          "CODE": 36.6,
+          "PIXEL": 47.9,
+          "CHECK": 52.1
         },
         "maxStepM": 0.065,
-        "simSteps": 3957
+        "simSteps": 4012
       },
-      "ranAt": "2026-12-03T02:35:14.312Z"
+      "ranAt": "2026-12-03T04:25:26.177Z"
     },
     {
       "id": "B04",
       "name": "REPLAY: 저장된 LIVE 실행을 프로젝트 관리 화면에서 재생, REPLAY로 표시, API 호출 0회",
       "status": "PASS",
-      "ms": 148982,
+      "ms": 162400,
       "data": {
         "maxStepM": 0.065
       },
-      "ranAt": "2026-12-03T02:35:14.312Z"
+      "ranAt": "2026-12-03T04:25:26.177Z"
     },
     {
       "id": "B05",
       "name": "카메라 8종 전환·탭 12개 열기·직원 선택(인스펙터) 시 오류 없음",
       "status": "PASS",
-      "ms": 220459,
+      "ms": 256003,
       "data": {
         "tabs": 12
       },
-      "ranAt": "2026-12-03T02:40:47.942Z"
+      "ranAt": "2026-12-03T04:25:26.177Z"
     },
     {
       "id": "B06",
       "name": "길찾기 내구 테스트: 6명 × 20회 무작위 실제 목적지 — 전원 도착, 벽·가구 통과 0",
       "status": "PASS",
-      "ms": 2161,
+      "ms": 2509,
       "data": {
         "commands": 120,
         "arrived": 120,
         "solidSteps": 0,
-        "marginSteps": 81,
+        "marginSteps": 86,
         "overlapSteps": 52,
-        "walkSteps": 37681,
+        "walkSteps": 38797,
         "maxTravelTimeS": 32.2
       },
-      "ranAt": "2026-12-03T02:40:47.942Z"
-    },
-    {
-      "id": "B07",
-      "name": "성능 측정(참고): 이 환경의 FPS — GPU 없는 소프트웨어 렌더링",
-      "status": "PASS",
-      "ms": 3802,
-      "data": {
-        "fps": 1,
-        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
-        "note": "실제 GPU에서의 FPS는 이 수치와 무관 — 강의용 PC에서 별도 측정 필요"
-      },
-      "ranAt": "2026-12-03T02:35:14.312Z"
+      "ranAt": "2026-12-03T04:25:26.177Z"
     },
     {
       "id": "B08",
       "name": "미니맵·카메라 추적: 미니맵 점이 실제 캐릭터 위치를 따라가고, 미니맵 클릭으로 6명 선택, 추적 카메라가 걸어가는 직원을 따라간다",
       "status": "PASS",
-      "ms": 65921,
+      "ms": 49925,
       "data": {
-        "lumiMovedM": 22.5,
+        "lumiMovedM": 23.3,
         "dotPixelsOf81": {
-          "atOldPositionBefore": 37,
-          "atOldPositionAfter": 0,
-          "atNewPositionAfter": 34
+          "atOldPositionBefore": 35,
+          "atOldPositionAfter": 1,
+          "atNewPositionAfter": 35
         },
         "clickSelects": 6,
         "follow": {
-          "targetGapBeforeM": 0.68,
-          "checkWalkedM": 5.7,
-          "gapRightAfterWalkM": 5.4,
-          "gapAfterCameraCaughtUpM": 0.14
+          "targetGapBeforeM": 0.64,
+          "checkWalkedM": 6.2,
+          "gapRightAfterWalkM": 5.8,
+          "gapAfterCameraCaughtUpM": 0.13
         }
       },
-      "ranAt": "2026-12-03T02:40:47.942Z"
+      "ranAt": "2026-12-03T04:25:26.177Z"
     },
     {
       "id": "B09",
       "name": "오프라인 시연: 백엔드 서버·API 없이(정적 파일만) DEMO B를 화면 조작으로 시작→승인→완료, \"서버 오프라인\" 표시, API 응답 0건",
+      "status": "FAIL",
+      "ms": 77117,
+      "error": "page.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('.tabs .tab:has-text(\"강의 시연\")')\u001b[22m\n\u001b[2m    - locator resolved to <button class=\"tab \">강의 시연</button>\u001b[22m\n\u001b[2m  - attempting click action\u001b[22m\n\u001b[2m    - waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m    - element is visible, enabled and stable\u001b[22m\n\u001b[2m    - scrolling into view if needed\u001b[22m\n\u001b[2m    - done scrolling\u001b[22m\n\u001b[2m    - performing click action\u001b[22m\n\u001b[2m    - click action done\u001b[22m\n\u001b[2m    - waiting for scheduled navigations to finish\u001b[22m\n",
+      "ranAt": "2026-12-03T04:25:26.177Z"
+    },
+    {
+      "id": "B07",
+      "name": "성능 측정(참고): 이 환경의 FPS — GPU 없는 소프트웨어 렌더링",
       "status": "PASS",
-      "ms": 214544,
+      "ms": 4010,
       "data": {
-        "serverLabel": "서버 오프라인",
-        "apiRequestsAnswered": 0,
-        "apiRequestsAttempted": 46,
-        "events": 39,
-        "artifacts": 7,
-        "progress": {
-          "done": 4,
-          "total": 4
-        }
+        "fps": 1,
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "note": "실제 GPU에서의 FPS는 이 수치와 무관 — 강의용 PC에서 별도 측정 필요"
       },
-      "ranAt": "2026-12-03T02:35:14.312Z"
+      "ranAt": "2026-12-03T04:25:26.177Z"
     }
   ]
 }

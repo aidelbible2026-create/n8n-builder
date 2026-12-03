@@ -125,6 +125,19 @@ def recolour_clothes(a, preset):
     elif preset == 'red_to_black':  # red top -> black
         sel = (r > g * 2.0) & (r > b * 2.0) & (lum > 0.05)
         new = np.clip(lum * 0.42 + 0.015, 0, 1)[..., None] * np.array([1.0, 1.0, 1.06])
+    elif preset == 'outfit_to_black':  # grey blazer + brown shirt + jeans -> black blazer over a black top, black trousers
+        brown = (r > g * 1.2) & (r > b * 1.4)
+        sel = ((v < 0.84) | ((v < 0.95) & (u > 0.3) & (u < 0.7) & brown & (lum < 0.5))) & (lum > 0.02)
+        shirt = (brown & (u > 0.28) & (u < 0.72)).astype(np.float32)
+        k = 0.36 - 0.14 * blur(np.repeat(shirt[..., None], 3, 2), 2)[..., 0]  # the inner top a shade deeper than the blazer
+        stripe = 1 + 0.1 * ((xx % 22) < 2)                                     # faint pinstripe
+        new = np.clip(lum * k * stripe + 0.012, 0, 1)[..., None] * np.array([1.0, 1.0, 1.05])
+    elif preset == 'shirt_to_mint':  # white shirt (and the tie) under a black suit -> mint green
+        sat = a.max(2) - a.min(2)
+        shirt = (lum > 0.4) & (sat < 0.12) & (v < 0.9)
+        tie = (g > r * 1.08) & (lum > 0.08) & (v > 0.9) & (u > 0.3) & (u < 0.5)
+        sel = shirt | tie
+        new = np.clip(np.where(tie, lum * 1.5 + 0.25, lum), 0, 0.97)[..., None] * np.array([0.72, 0.96, 0.84])
     else:
         raise SystemExit(f'unknown clothes preset {preset}')
     m = blur(np.repeat(sel[..., None].astype(np.float32), 3, 2), 1.5)[..., :1]

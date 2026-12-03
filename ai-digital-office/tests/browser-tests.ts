@@ -120,21 +120,27 @@ async function main() {
   };
 
   try {
-    await test('B01', '화면 로드: WebGL 3D 장면, 6명 이름표, 임시 모델(PROXY) 표시, 콘솔 오류 없음', async () => {
+    await test('B01', '화면 로드: WebGL 3D 장면, 6명 이름표, 실사형 GLB 7종(대표+직원 6) 탑재·임시 모델 0, 콘솔 오류 없음', async () => {
       await page.goto(base, { waitUntil: 'load' });
       await page.waitForFunction('!!window.__world && !!window.__layout && !!window.__store', null, { timeout: 60000 });
       await ev(MONITOR);
+      // the bundled realistic characters (public/assets/characters/*.glb) replace the temporary models once loaded
+      await page.waitForFunction(`Object.values(window.__world.chars).every((c) => c.rigKind === 'glb') && window.__world.ceoRigKind === 'glb'`, null, { timeout: 240000 }).catch(() => {});
       await sleep(4000);
-      const info = await ev<{ canvas: boolean; labels: string[]; proxy: number; tabs: number; live: boolean }>(`(() => ({ canvas: !!document.querySelector('.gl-host canvas'), labels: [...document.querySelectorAll('.agent-label .nm, .agent-label')].map((x) => x.textContent || ''), proxy: Object.values(window.__world.chars).filter((c) => c.rigKind === 'proxy').length, tabs: document.querySelectorAll('.tabs .tab').length, live: window.__store.getState().liveAvailable }))()`);
+      const info = await ev<{ canvas: boolean; labels: string[]; proxy: number; glb: number; ceo: string; storeGlb: number; tabs: number; live: boolean; notice: boolean }>(`(() => ({ canvas: !!document.querySelector('.gl-host canvas'), labels: [...document.querySelectorAll('.agent-label .nm, .agent-label')].map((x) => x.textContent || ''), proxy: Object.values(window.__world.chars).filter((c) => c.rigKind === 'proxy').length, glb: Object.values(window.__world.chars).filter((c) => c.rigKind === 'glb').length, ceo: window.__world.ceoRigKind, storeGlb: Object.values(window.__store.getState().modelKinds).filter((k) => k === 'glb').length, tabs: document.querySelectorAll('.tabs .tab').length, live: window.__store.getState().liveAvailable, notice: !!document.querySelector('.model-notice') }))()`);
       assert.ok(info.canvas, 'no WebGL canvas');
       for (const n of ['ATLAS', 'LUMI', 'NOAH', 'CODE', 'PIXEL', 'CHECK']) assert.ok(info.labels.some((l) => l.includes(n)), `label ${n} missing`);
+      assert.ok(info.labels.some((l) => l.includes('양일동')), 'CEO name tag missing');
       assert.equal(info.tabs, 12, 'top menu must have 12 items');
-      assert.equal(info.proxy, 6); // no GLB supplied in this repo
-      assert.match(await page.textContent('.model-notice') ?? '', /임시 3D 모델\(PROXY\) 6명/, 'temporary models must be labelled on the main screen');
+      assert.equal(info.glb, 6, 'all six employees must use the bundled realistic GLB models');
+      assert.equal(info.ceo, 'glb', 'the CEO avatar must use its GLB model');
+      assert.equal(info.proxy, 0);
+      assert.equal(info.storeGlb, 6, 'the UI state must know the models are GLB');
+      assert.equal(info.notice, false, 'the temporary-model notice must disappear only when no temporary model is on screen');
       assert.equal(info.live, true);
       await shot('01-overview-idle');
       assert.deepEqual(errors, [], 'console errors on load');
-      return { proxyModels: info.proxy };
+      return { glbModels: info.glb + 1, proxyModels: info.proxy };
     });
 
     await test('B02', 'DEMO 시나리오 A: 화면 조작으로 시작→회의→검증→승인 창(DEMO 표시)→승인→완료, 캐릭터가 실제로 이동', async () => {
@@ -376,6 +382,8 @@ async function main() {
       try {
         await p2.goto(`http://127.0.0.1:${sport}/`, { waitUntil: 'domcontentloaded' });
         await p2.waitForFunction('window.__world && window.__store && Object.keys(window.__world.chars).length === 6', null, { timeout: 60000 });
+        // let the bundled character models finish loading (slow on this GPU-less machine) before operating the UI
+        await p2.waitForFunction(`Object.values(window.__world.chars).every((c) => c.rigKind === 'glb') && window.__world.ceoRigKind === 'glb'`, null, { timeout: 240000 }).catch(() => {});
         await sleep(3000);
         assert.match(await p2.textContent('.conn') ?? '', /서버 오프라인/);
         if (await p2.$('.story')) await p2.evaluate(`window.__store.getState().set({ overlay: null })`);

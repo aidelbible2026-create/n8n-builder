@@ -1,10 +1,10 @@
 {
   "_comment": "Which Microsoft Rocketbox avatar (MIT) becomes which character. avatar = body, clothes, hair, head shape. face = whose facial skin texture is blended onto that head (omit = its own; two entries = 50/50 mix; suffix |mirror = use the donor's clean half on both sides). young = skin smoothing 0..1. hairDark = hair darkening 0..1. clothes = recolour presets (see build_textures.py). Looks follow the style references the CEO supplied (hair, outfit, mood) — no real person's face is reproduced. Edit and re-run build.sh.",
-  "CEO":   { "avatar": "Professions/Business_Male_02",   "face": ["Adults/Male_Adult_09"], "young": 1.0, "hairDark": 0.3, "clothes": ["navy_to_grey_check"] },
-  "ATLAS": { "avatar": "Adults/Female_Adult_15",         "face": ["Adults/Female_Adult_03|mirror"], "young": 0.9, "hairDark": 0.9, "clothes": ["blue_to_ivory"] },
-  "LUMI":  { "avatar": "Adults/Female_Adult_08",         "face": ["Adults/Female_Adult_11"], "young": 0.9, "hairDark": 0.5, "clothes": ["grey_tee_to_white"] },
-  "PIXEL": { "avatar": "Adults/Female_Adult_05",         "face": ["Adults/Female_Adult_11", "Adults/Female_Adult_03|mirror"], "young": 0.9, "hairDark": 0.0, "hairTint": [1.3, 1.08, 0.9], "clothes": ["pink_to_white"] },
-  "NOAH":  { "avatar": "Professions/Business_Male_06",   "face": ["Professions/Business_Male_02", "Adults/Male_Adult_09"], "young": 0.8, "hairDark": 0.5 },
-  "CODE":  { "avatar": "Adults/Male_Adult_06",           "face": ["Adults/Male_Adult_10", "Adults/Male_Adult_09"], "young": 0.9, "hairDark": 0.85, "clothes": ["red_to_black"] },
-  "CHECK": { "avatar": "Professions/Business_Male_01",   "face": ["Professions/Business_Male_02"], "young": 0.8, "hairDark": 0.6 }
+  "CEO": {"avatar": "Professions/Business_Male_02", "face": ["Adults/Male_Adult_09"], "young": 1.0, "hairDark": 0.3, "clothes": ["navy_to_grey_check"]},
+  "ATLAS": {"avatar": "Adults/Female_Adult_15", "face": ["Adults/Female_Adult_03|mirror"], "young": 0.9, "hairDark": 0.9, "clothes": ["blue_to_ivory"]},
+  "LUMI": {"avatar": "Adults/Female_Adult_08", "face": ["Adults/Female_Adult_11"], "young": 0.9, "hairDark": 0.5, "clothes": ["grey_tee_to_white"]},
+  "PIXEL": {"avatar": "Adults/Female_Adult_05", "face": ["Adults/Female_Adult_11", "Adults/Female_Adult_03|mirror"], "young": 0.9, "hairDark": 0.0, "hairTint": [1.3, 1.08, 0.9], "clothes": ["pink_to_white"]},
+  "NOAH": {"avatar": "Adults/Male_Adult_07", "face": ["Professions/Business_Male_02", "Adults/Male_Adult_09"], "young": 0.9, "hairDark": 0.15, "clothes": ["outfit_to_black"]},
+  "CODE": {"avatar": "Adults/Male_Adult_06", "face": ["Adults/Male_Adult_10", "Adults/Male_Adult_09"], "young": 0.9, "hairDark": 0.85, "clothes": ["red_to_black"]},
+  "CHECK": {"avatar": "Professions/Business_Male_03", "face": ["Professions/Business_Male_02"], "young": 0.9, "hairDark": 0.8, "clothes": ["shirt_to_mint"]}
 }

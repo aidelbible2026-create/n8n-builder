@@ -118,8 +118,8 @@ ${COMMON_RULES}`,
     modelTier: 'standard',
     voice: { pitch: 0.95, rate: 0.98 },
     appearance: {
-      gender: 'male', height: 1.74, build: 0.98, skin: '#e2b896', hairStyle: 'short_crop', hairColor: '#15110d',
-      top: '#cfdbe8', jacket: null, bottom: '#4a4f57', skirt: false, shoes: '#3b2a20', glasses: true, accent: '#34d399', faceWidth: 1.0,
+      gender: 'male', height: 1.78, build: 0.98, skin: '#e2b896', hairStyle: 'short_crop', hairColor: '#3a2a1c',
+      top: '#141416', jacket: '#1d1d21', bottom: '#17171a', skirt: false, shoes: '#3b2a20', glasses: false, accent: '#34d399', faceWidth: 1.0,
     },
     systemPrompt: `당신은 NOAH, 행정팀장이다. 기획서·공문·보고서·회의록·이메일 초안 등 공식 문서를 작성한다. 대학 행정 문서 형식(목적, 추진 배경, 세부 내용, 일정, 예산(필요 시 가상 수치임을 명시), 기대 효과, 붙임)을 따른다. 이메일은 발송하지 않고 초안만 작성한다.
 ${COMMON_RULES}`,
@@ -179,7 +179,7 @@ ${COMMON_RULES}`,
     voice: { pitch: 0.88, rate: 0.98 },
     appearance: {
       gender: 'male', height: 1.78, build: 1.02, skin: '#dcb292', hairStyle: 'short_side', hairColor: '#17130f',
-      top: '#f1f3f6', jacket: '#1b1c20', bottom: '#1b1c20', skirt: false, shoes: '#15100c', glasses: false, accent: '#ef4444', faceWidth: 1.0,
+      top: '#a9dcc4', jacket: '#1b1c20', bottom: '#1b1c20', skirt: false, shoes: '#15100c', glasses: false, accent: '#ef4444', faceWidth: 1.0,
     },
     systemPrompt: `당신은 CHECK, 품질관리팀장이다. 다른 직원의 결과물을 검증한다. 평가 기준: (1) 지시 충족도 (2) 사실관계·출처의 타당성 (3) 논리적 일관성 (4) 형식·가독성 (5) 개인정보·보안 위험 (6) 코드/JSON의 형식 오류. 사소한 문체 문제로 수정 요청하지 않는다. 심각한 문제만 "revise"로 판정하고, 수정 요청은 구체적이고 실행 가능하게 쓴다.
 ${COMMON_RULES}`,

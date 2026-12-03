@@ -74,8 +74,8 @@ export class World {
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.55;
-    this.scene.background = new THREE.Color('#cfdbe6');
-    this.scene.fog = new THREE.Fog('#cfdbe6', 45, 120);
+    this.scene.background = new THREE.Color('#e6d6c2');
+    this.scene.fog = new THREE.Fog('#e6d6c2', 45, 120);
 
     this.camera = new THREE.PerspectiveCamera(42, w / h, 0.05, 200);
     this.camera.position.set(0, 21, 19);
@@ -128,16 +128,16 @@ export class World {
     this.loop();
   }
 
-  /** Attempt to load realistic GLB models; returns which agents now use GLB. */
+  /**
+   * Attempt to load realistic GLB models; returns which agents now use GLB.
+   * Only the visible body is swapped: position, facing and activity are kept, so a character that is
+   * already walking or sitting somewhere when its model arrives never jumps (no teleporting).
+   */
   async loadRealisticModels() {
     const out = {} as Record<AgentId, 'proxy' | 'glb'>;
-    for (const id of AGENT_IDS) {
-      const c = this.chars[id];
-      const ok = await c.tryLoadRealisticModel();
-      out[id] = ok ? 'glb' : 'proxy';
-      if (ok) c.placeAt(deskSeat(id));
-    }
-    if (await this.ceo.tryLoadRealisticModel()) { this.ceoRigKind = 'glb'; this.ceo.placeAt(CEO_SEAT); }
+    // one at a time: decoding seven models at once would freeze slow machines for a long moment
+    for (const id of AGENT_IDS) out[id] = (await this.chars[id].tryLoadRealisticModel()) ? 'glb' : 'proxy';
+    if (await this.ceo.tryLoadRealisticModel()) this.ceoRigKind = 'glb';
     return out;
   }
 

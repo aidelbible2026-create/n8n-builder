@@ -79,6 +79,10 @@ export const FURNITURE: Furniture[] = [
   { id: 'plant4', kind: 'plant', rect: { x0: -2.9, z0: 8.2, x1: -2.3, z1: 8.8 } },
   { id: 'plant5', kind: 'plant', rect: { x0: 2.3, z0: 8.2, x1: 2.9, z1: 8.8 } },
   { id: 'print', kind: 'cabinet', rect: { x0: 5.2, z0: -1.2, x1: 6.0, z1: -0.4 } },
+  // lobby: visitor armchairs + side table by the entrance, structural columns
+  { id: 'visitor_seats', kind: 'sofa', rect: { x0: 3.9, z0: 7.7, x1: 6.3, z1: 8.6 } },
+  { id: 'column_w', kind: 'column', rect: { x0: -5.23, z0: 0.17, x1: -4.77, z1: 0.63 } },
+  { id: 'column_e', kind: 'column', rect: { x0: 5.27, z0: 2.27, x1: 5.73, z1: 2.73 } },
 ];
 
 export const ROOMS: { id: LocationId | 'OPEN'; label: string; rect: Rect; color: string }[] = [

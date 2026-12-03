@@ -14,7 +14,7 @@
 |---|---|
 | ![회의](docs/screenshots/04-live-meeting.jpg) | ![승인](docs/screenshots/06-live-approval.jpg) |
 
-> 스크린샷은 GPU가 없는 서버의 자동 테스트에서 찍은 것입니다. 화면 속 캐릭터는 **임시 3D 모델(PROXY)** 입니다(아래 "현재 상태" 참고).
+> 스크린샷은 GPU가 없는 서버의 자동 테스트에서 찍은 것입니다. 사무실은 **강남 최고급 사옥 콘셉트(크림 대리석·월넛·황동·석양의 스카이라인)** 로 직접 디자인했고, 인물은 **실사형 3D 모델(Microsoft Rocketbox, MIT)** 입니다(아래 "현재 상태" 참고).
 
 ## 바로 시작하기 (API 키 없이, 0원)
 
@@ -64,7 +64,7 @@ LIVE를 켜려면 `.env.example`을 `.env`로 복사해 `ANTHROPIC_API_KEY`를 �
 |---|---|
 | ✅ 동작·자동 검증됨 | DEMO 전 과정 · LIVE 파이프라인(**모의 Claude 서버 대상**) · REPLAY · 이벤트 기반 캐릭터 이동(걷기·앉기·타이핑·회의·방문), 순간이동·벽 통과 0 · 대시보드(메뉴 12, 직원 패널, 미니맵, 로그, 사용량) · 대표 통제(추가 지시·일시정지·재개·중단·담당자 변경·승인/반려) · 예산 초과 시 사전 승인 · 메모리 · 스킬(SKILL.md 가져오기/내보내기) · 교육 모드·SDAIL·인트로/아웃트로 |
 | ⚠️ 구현했지만 **실제 환경에서 검증하지 못함** | **실제 Anthropic API 키로의 LIVE 실행**(이 개발 환경에 키가 없음) · 실제 GPU에서의 FPS · n8n/Notion/Webhook 실제 전송 · 실사형 GLB 캐릭터 교체 · 브라우저 음성(TTS) |
-| ❌ 요구사항 미충족 | **실사형 고품질 3D 캐릭터** — 현재는 코드로 생성한 임시 3D 모델(PROXY). 화면에 항상 표시됨. 사유와 교체 방법: [ASSET_LICENSES.md](ASSET_LICENSES.md) · **첨부 사무실 이미지 반영** — 이미지가 전달되지 않아 글 설명을 기준으로 제작 |
+| ⚠️ 부분 충족 | **실사형 3D 캐릭터** — 대표 양일동 + 직원 6명을 실사형 GLB(Microsoft Rocketbox, MIT)로 탑재. 사진 텍스처 기반의 **게임 품질 실사형**이며 초실사·한국인 스캔 모델은 아님. 외모는 대표가 준 참고 사진의 스타일(머리·옷·분위기)만 반영하고 실제 인물 얼굴은 복제하지 않음: [ASSET_LICENSES.md](ASSET_LICENSES.md) · **사무실** — 참고 이미지 없이 "강남 최고급 사무실"로 직접 디자인(모든 재질은 코드로 생성, 사진·외부 모델 미사용) |
 | ⬜ 미구현 (화면에 "미설정/수동"으로 표시) | ChatGPT·Gemini 모델, MCP 직접 연동, Gmail·Calendar·Drive·Sheets·Higgsfield·Vrew·Suno 자동 연동, 로그인·HTTPS |
 
 인수 테스트 01~20의 항목별 판정(PASS / FAIL / NOT TESTED / BLOCKED): **[TEST_REPORT.md](TEST_REPORT.md)** · 진행 기록: [PROJECT_STATUS.md](PROJECT_STATUS.md)
