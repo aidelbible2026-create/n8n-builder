@@ -10,6 +10,7 @@
     "dev:web": "vite",
     "build": "tsc --noEmit -p tsconfig.json && vite build",
     "start": "tsx server/index.ts",
+    "launch": "node tools/launch.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "tsx tests/run-all.ts",
     "mock-claude": "tsx tests/mock-claude-server.ts",

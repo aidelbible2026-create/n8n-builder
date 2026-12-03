@@ -44,6 +44,7 @@ export function OfficeView() {
     world.onPick = (id) => selectAgent(id);
     const S0 = useStore.getState();
     world.setQuality(S0.quality);
+    world.setBubbles(S0.bubbles);
     if (S0.autoCamera) world.setCameraMode('cinematic');
 
     const updateLabels = () => {
@@ -55,6 +56,8 @@ export function OfficeView() {
       if (s.agents !== p.agents || s.selected !== p.selected || s.modelKinds !== p.modelKinds) updateLabels();
       if (s.names !== p.names) { updateLabels(); world.refreshNames(); director.refreshNames(); }
       if (s.quality !== p.quality) world.setQuality(s.quality);
+      if (s.bubbles !== p.bubbles) world.setBubbles(s.bubbles);
+      if (s.paused !== p.paused) world.holdBubbles = s.paused;
     });
     const ro = new ResizeObserver(() => world.resize());
     ro.observe(host.current);
@@ -128,6 +131,7 @@ function LectureBar() {
   const edu = useStore((s) => s.eduMode);
   const auto = useStore((s) => s.autoCamera);
   const voice = useStore((s) => s.voice);
+  const bubbles = useStore((s) => s.bubbles);
   const canStep = run && run.mode !== 'live';
   const toggleFs = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
   const wrap = (f: () => unknown) => async () => { try { await f(); } catch (e) { useStore.getState().set({ toast: (e as Error).message }); } };
@@ -147,6 +151,7 @@ function LectureBar() {
       <span className="sep" />
       <button className={auto ? 'on' : ''} onClick={() => setCamera(auto ? 'overview' : 'cinematic')}>🎥 자동 카메라</button>
       <button className={edu ? 'on' : ''} onClick={() => useStore.getState().set({ eduMode: !edu })}>🎓 교육 모드</button>
+      <button className={bubbles ? 'on' : ''} title="직원끼리 주고받는 짧은 말을 말풍선으로 보여 줍니다. 업무 제목·지적 내용은 실제 이벤트에서 가져오고, 인사말은 화면 연출용 정형 문구입니다." onClick={() => useStore.getState().set({ bubbles: !bubbles })}>💬 말풍선</button>
       <button className={voice ? 'on' : ''} title="브라우저 내장 음성 합성(TTS)으로 회의 발언을 읽습니다" onClick={() => useStore.getState().set({ voice: !voice })}>🔊 음성</button>
       <button onClick={toggleFs}>⛶ 전체화면</button>
     </div>

@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import type { AgentId, OfficeEvent } from '../../shared/types';
 import { AGENT_IDS } from '../../shared/types';
 import { AGENTS, TOOL_LABEL_KO, withAgentNames } from '../../shared/agents';
+import { dialogueFor, type DialogueLine } from '../../shared/dialogue';
 import type { Activity } from './pose';
 import { CEO_SEAT, CEO_VISIT, LOUNGE_SPOTS, MEETING_SEATS, type Spot, deskSeat, deskVisitSpot } from './layout';
 import { drawMeetingDisplay, drawMonitor } from './office';
-import type { World } from './world';
+import type { Talker, World } from './world';
 import { useStore } from '../state/store';
 
 /**
@@ -60,6 +61,34 @@ export class Director {
       this.redrawMonitor(id);
     }
     this.drawMeeting({ title: '회의실 대기 중', agenda: '진행 중인 회의 없음', lines: [], mode: 'demo' });
+  }
+
+  /** speech-bubble lines waiting for their turn (director time, so they follow the playback speed) */
+  private lines: { at: number; line: DialogueLine }[] = [];
+  /**
+   * Play the short conversation that belongs to a work event (see shared/dialogue.ts). Called only from the
+   * handler of that event — usually at the moment the speaker has walked up to the listener.
+   */
+  private converse(e: OfficeEvent) {
+    const lines = dialogueFor(e);
+    // a new conversation replaces lines the same people had not got round to saying yet
+    const who = new Set<Talker>(lines.map((l) => l.speaker));
+    this.lines = this.lines.filter((x) => !who.has(x.line.speaker));
+    for (const line of lines) this.lines.push({ at: this.t + line.at, line });
+    this.playLines();
+    return lines.length > 0;
+  }
+  private playLines() {
+    if (!this.lines.length) return;
+    const due = this.lines.filter((x) => x.at <= this.t);
+    if (!due.length) return;
+    this.lines = this.lines.filter((x) => x.at > this.t);
+    for (const { line } of due) {
+      this.log(`SAY ${line.speaker}${line.to ? ' → ' + line.to : ''}: ${line.text}`);
+      this.world.say(line.speaker, line.text, line.seconds, line.to);
+      // the listener of a request looks up; someone who answers nods
+      if (line.speaker !== 'CEO' && line.to && line.at > 0) this.world.chars[line.speaker].nod();
+    }
   }
 
   private ceoHead = () => this.world.ceo.headWorldPosition(new THREE.Vector3());
@@ -123,6 +152,7 @@ export class Director {
   /** Called every frame from the render loop owner. */
   tick(dt: number) {
     this.t += dt;
+    this.playLines();
     if (this.t >= this.ceoIdleAt) { this.ceoIdleAt = Infinity; this.world.ceo.command({ spot: CEO_SEAT, activity: 'idle', lookAt: null }); }
     for (const id of AGENT_IDS) {
       const Q = this.q[id];
@@ -193,7 +223,7 @@ export class Director {
       case 'TASK_RECEIVED': {
         this.runActive = true;
         this.visitSlots.clear();
-        this.push('ATLAS', { spot: CEO_VISIT[0], activity: 'listening', dwell: 3, lookAt: this.ceoHead, onArrive: () => { this.ceoReact('talking', 'ATLAS', 3); this.world.chars.ATLAS.nod(); } }, true);
+        this.push('ATLAS', { spot: CEO_VISIT[0], activity: 'listening', dwell: 5.5, lookAt: this.ceoHead, onArrive: () => { this.ceoReact('talking', 'ATLAS', 3); this.converse(e); } }, true);
         focus('ATLAS', 'ceo');
         break;
       }
@@ -214,11 +244,11 @@ export class Director {
         // the assignee is called back from the lounge: a task has really been assigned to them
         if (this.q[target].current?.tag?.startsWith('lounge')) this.toDesk(target, 'listening');
         this.push(actor, {
-          spot: this.visitSpot(target), activity: 'talking', dwell: 3.5, lookAt: this.head(target),
+          spot: this.visitSpot(target), activity: 'talking', dwell: 5, lookAt: this.head(target),
           onArrive: () => {
-            this.world.say(actor, e.current_action, 4);
+            if (!this.converse(e)) this.world.say(actor, e.current_action, 4, target);
             const tq = this.q[target];
-            if (!tq.queue.length && this.world.chars[target].isSeated) { this.world.chars[target].setActivity('listening'); setTimeout(() => this.world.chars[target].nod(), 1200); }
+            if (!tq.queue.length && this.world.chars[target].isSeated) this.world.chars[target].setActivity('listening');
           },
         });
         // after the last assignment ATLAS goes back to his desk (queued, not instant)
@@ -259,8 +289,8 @@ export class Director {
         const target = e.target_agents?.[0];
         if (!actor || !target) break;
         this.push(actor, {
-          spot: this.visitSpot(target), activity: 'talking', dwell: 4, lookAt: this.head(target),
-          onArrive: () => { this.world.say(actor, `${AGENTS[target].name}님, 결과물을 받아 이어서 작업할게요.`, 4); this.world.chars[target].nod(); },
+          spot: this.visitSpot(target), activity: 'talking', dwell: 5, lookAt: this.head(target),
+          onArrive: () => { this.converse(e); },
         });
         this.toDesk(actor, WORK_ACT[actor], 0, true);
         focus(actor);
@@ -316,6 +346,7 @@ export class Director {
         const shown = Q.current?.tag === 'desk' && Q.arrivedAt !== null && this.t - Q.arrivedAt >= Q.current.dwell;
         if (!Q.queue.length && shown) { this.world.chars[actor].setActivity('idle'); this.world.chars[actor].nod(); }
         else this.toDesk(actor, 'idle');
+        this.converse(e);
         break;
       }
       case 'REVIEW_STARTED': {
@@ -329,7 +360,7 @@ export class Director {
         if (!target) break;
         this.push('CHECK', {
           spot: this.visitSpot(target), activity: 'talking', dwell: 4, lookAt: this.head(target),
-          onArrive: () => { this.world.say('CHECK', String(e.data?.issue ?? e.current_action), 5); this.world.chars[target].nod(); },
+          onArrive: () => { this.converse(e); },
         });
         this.toDesk('CHECK', 'reading');
         focus('CHECK');
@@ -341,7 +372,7 @@ export class Director {
       }
       case 'APPROVAL_REQUIRED': {
         const who = actor ?? 'ATLAS';
-        this.push(who, { spot: CEO_VISIT[0], activity: 'waiting', dwell: 1, lookAt: this.ceoHead, onArrive: () => { this.world.say(who, '대표님, 승인 부탁드립니다.', 5); this.ceoReact('listening', who); } });
+        this.push(who, { spot: CEO_VISIT[0], activity: 'waiting', dwell: 1, lookAt: this.ceoHead, onArrive: () => { this.converse(e); this.ceoReact('listening', who); } });
         focus(who, 'ceo');
         break;
       }
@@ -350,7 +381,7 @@ export class Director {
         ch.nod();
         this.ceoReact('talking', 'ATLAS', 2.5);
         if (e.data?.approved) this.world.ceo.nod();
-        this.world.say('ATLAS', e.data?.approved ? '승인 감사합니다.' : '반려 의견 반영하겠습니다.', 3);
+        this.converse(e);
         break;
       }
       case 'TASK_COMPLETED': {
@@ -365,7 +396,7 @@ export class Director {
           this.toDesk(actor, 'error');
         } else {
           this.runActive = false;
-          this.push('ATLAS', { spot: CEO_VISIT[0], activity: 'talking', dwell: 4, lookAt: this.ceoHead, onArrive: () => { this.world.say('ATLAS', `오류 보고: ${e.error_message ?? e.current_action}`, 7); this.ceoReact('listening', 'ATLAS', 7); } });
+          this.push('ATLAS', { spot: CEO_VISIT[0], activity: 'talking', dwell: 4, lookAt: this.ceoHead, onArrive: () => { this.world.say('ATLAS', `오류 보고: ${e.error_message ?? e.current_action}`, 7, 'CEO'); this.ceoReact('listening', 'ATLAS', 7); } });
           this.toDesk('ATLAS', 'idle');
           focus('ATLAS', 'ceo');
         }
@@ -373,7 +404,7 @@ export class Director {
       }
       case 'CEO_DIRECTIVE': {
         const target = e.target_agents?.[0];
-        if (target) this.world.say(target, '대표님 추가 지시 확인했습니다.', 3);
+        this.converse(e);
         this.ceoReact('talking', null, 2.5);
         break;
       }
@@ -395,6 +426,8 @@ export class Director {
   /** Put everyone back to their desks (used when switching modes / reset). */
   resetPositions() {
     this.runActive = false;
+    this.lines = [];
+    this.world.clearBubbles();
     for (const id of AGENT_IDS) {
       this.q[id].queue = [];
       this.q[id].inLounge = false;

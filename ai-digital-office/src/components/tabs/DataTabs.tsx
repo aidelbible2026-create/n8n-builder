@@ -25,8 +25,10 @@ export function ToolsTab() {
   const [apprs, setApprs] = useState<Approval[]>([]);
   const [busy, setBusy] = useState(false);
   const [ext, setExt] = useState({ kind: 'notion_publish', artifact: '' });
+  const member = useStore((s) => s.user?.role === 'member');
   const load = (refresh = false) => {
-    api<Conn[]>(`/api/connectors${refresh ? '?refresh=1' : ''}`).then(setConns).catch(() => setConns([]));
+    // 연결 상태 새로 확인은 서버가 외부 서비스에 접속하는 일이라 대표만 할 수 있다
+    api<Conn[]>(`/api/connectors${refresh && !member ? '?refresh=1' : ''}`).then(setConns).catch(() => setConns([]));
     api<Approval[]>('/api/approvals').then((r) => setApprs(r.filter((a) => a.kind === 'external_action'))).catch(() => {});
   };
   useEffect(() => { if (online) load(); }, [online]);

@@ -96,6 +96,7 @@ SQLite 한 파일(`data/office.db`) + 결과물 Markdown 파일(`data/artifacts/
 | `GET/POST/PUT/DELETE /api/memory` | 메모리 |
 | `GET/POST/DELETE /api/skills`, `/export`, `/import`, `/from-run/:runId` | 스킬 |
 | `GET /api/costs` · `/api/connectors` · `/api/audit` | 비용 · 연결 상태 · 감사 로그 |
+| `GET /api/auth/me` · `POST /api/auth/login` · `POST /api/auth/logout` | 온라인 공개 모드(`ADMIN_PASSWORD` 설정 시)의 로그인. 이때 위의 모든 경로는 로그인 쿠키가 필요하고, 회원 역할은 GET만 가능(`/api/audit` 제외) — `server/auth.ts` |
 
 ## 4. 프론트엔드
 
@@ -144,7 +145,7 @@ SQLite 한 파일(`data/office.db`) + 결과물 Markdown 파일(`data/artifacts/
 
 ## 6. 알려진 구조적 한계
 
-- 단일 사용자·단일 PC 전제 (로그인 없음, 동시에 LIVE 1건).
+- 사무실은 하나(동시에 LIVE 1건). 내 PC 모드는 로그인 없음. 온라인 공개 모드(`ADMIN_PASSWORD`)에서는 `server/auth.ts`가 대표/회원 두 역할을 서명 쿠키로 구분하고, 회원은 읽기와 브라우저 안 DEMO·REPLAY만 가능 — 사용자별 데이터 분리는 없음.
 - 서버를 재시작하면 진행 중이던 LIVE 실행은 이어지지 않습니다(기록은 남고 REPLAY 가능).
 - 에이전트는 "한 번의 호출로 결과물을 쓰는" 방식입니다. 코드 실행·파일 편집 같은 다단계 도구 사용은 하지 않습니다.
 - 외부 서비스 자동 연동은 n8n·Notion·Webhook 3종만 구현(모두 승인 필요). 나머지는 수동 절차로 표시합니다.

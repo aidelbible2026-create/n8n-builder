@@ -18,7 +18,22 @@
 
 ## 바로 시작하기 (API 키 없이, 0원)
 
-준비: [Node.js 22.13 이상](https://nodejs.org), Chrome 또는 Edge
+준비: [Node.js 22.13 이상](https://nodejs.org)(LTS 설치), Chrome 또는 Edge
+
+**파일 하나를 더블클릭하면 켜집니다.** 설치·화면 만들기·서버 시작·브라우저 열기를 알아서 합니다(처음 한 번만 1~3분, 인터넷 필요).
+
+| 내 컴퓨터 | 실행 |
+|---|---|
+| 윈도우 | `START-WINDOWS.bat` 더블클릭 |
+| 맥 | `START-MAC.command` 더블클릭 (처음에 경고가 뜨면 마우스 오른쪽 버튼 → 열기) |
+| 리눅스·터미널 | `./start.sh` 또는 `npm run launch` |
+
+브라우저가 열리면 상단 **강의 시연** → `DEMO A` 를 누르면 시연이 시작됩니다. 끌 때는 검은 창을 닫습니다.
+포트 8787을 다른 프로그램이 쓰고 있으면 빈 포트(8788…)로 켜고 그 주소를 알려 줍니다. 이미 켜져 있으면 브라우저만 엽니다.
+
+> 실행 파일은 `tools/launch.mjs` 하나를 부릅니다. 리눅스에서는 처음 설치부터 실행까지 확인했고, **윈도우·맥의 더블클릭 파일은 이 개발 환경(리눅스)에서 시험하지 못했습니다(NOT TESTED).** 안 되면 아래 수동 방법을 쓰세요.
+
+<details><summary>수동으로 실행하기</summary>
 
 ```bash
 npm install
@@ -29,8 +44,24 @@ npm run build
 ```bash
 npm start
 ```
+브라우저에서 **http://localhost:8787**
+</details>
 
-브라우저에서 **http://localhost:8787** → 상단 **강의 시연** → `DEMO A` 를 누르면 시연이 시작됩니다.
+**사용 설명서(누구나 쉽게):** 프로그램 오른쪽 위 **📖 설명서** 또는 http://localhost:8787/manual.html — 켜는 법, 화면 읽는 법, 5분 체험, 말풍선 읽는 법, 안 될 때 해결법을 그림과 함께 설명합니다. (원본: `docs/manual/manual.src.html` → `python3 tools/build_manual.py`)
+
+## 온라인에 올려 회원과 함께 쓰기 (무료 서버 + 로그인)
+
+무료 서버 **Render** 에 올리면, 주소를 아는 회원이 **로그인해서** 들어와 사무실을 보고 DEMO·REPLAY를 직접 실행할 수 있습니다.
+저장소 맨 위의 `render.yaml` 이 설정을 담고 있어서 Render에서 **New → Blueprint → 이 저장소 선택 → 대표 비밀번호·회원 코드 입력**만 하면 됩니다. → **[docs/DEPLOY_ONLINE.md](docs/DEPLOY_ONLINE.md)**
+
+| 누가 | 로그인 | 할 수 있는 일 |
+|---|---|---|
+| 회원 | 이름 + 회원 코드 | 보기, DEMO·REPLAY 실행(자기 화면에서만), 결과물·기록 보기 |
+| 대표 | 대표 비밀번호 | 전부(LIVE, 승인, 이름 변경, 기억·스킬 수정) |
+
+- 비밀번호·코드는 Render의 환경변수 화면에만 입력합니다(저장소·채팅에 적지 않음). 공개 호스팅에서 비밀번호가 없으면 서버가 켜지지 않습니다.
+- 무료 서버의 한계: 15분 쉬면 잠듦(깨는 데 약 1분) · **저장이 유지되지 않음**(다시 켜지면 LIVE 기록·기억·바꾼 이름 초기화) · 사무실은 하나.
+- 검증: 로그인·권한은 자동 시험(I18·B11)으로 확인. Render와 같은 명령으로 새 폴더에서 켜 보는 것도 확인. **실제 Render 배포는 NOT TESTED**(대표의 Render 계정 필요).
 
 ## 세 가지 모드
 
@@ -60,14 +91,18 @@ LIVE를 켜려면 `.env.example`을 `.env`로 복사해 `ANTHROPIC_API_KEY`를 �
 
 업무 흐름: 지시 → 계획 → 배정 → (회의) → 실행(병렬/순차) → 검증 → 수정 → 통합 → **대표 승인** → 보관. 자세히: [AGENTS.md](AGENTS.md)
 
+**직원끼리 말풍선으로 대화합니다.** 업무가 진행되면 "누가 → 누구에게"가 적힌 말풍선이 뜨고 두 사람 사이에 점선이 이어집니다(예: `ATLAS → LUMI님께` "LUMI님, 「AI 교육 수요 및 사례 조사」 맡아 주세요." → `LUMI → ATLAS님께` "네, 자료부터 조사하겠습니다."). 말풍선 속 **업무 이름·수정 요청 내용·회의 발언·대표 의견은 실제 이벤트 값 그대로**이고, "맡아 주세요" 같은 인사말은 화면용 정형 문구입니다(AI가 생성한 글이 아님). 끄고 켜기: 진행 버튼의 **💬 말풍선**. 일시정지하면 말풍선이 사라지지 않습니다.
+
+![말풍선 대화](docs/screenshots/13-speech-bubbles.jpg)
+
 ## 현재 상태 — 되는 것과 안 되는 것 (정직한 요약)
 
 | 구분 | 내용 |
 |---|---|
-| ✅ 동작·자동 검증됨 | DEMO 전 과정 · LIVE 파이프라인(**모의 Claude 서버 대상**) · REPLAY · 이벤트 기반 캐릭터 이동(걷기·앉기·타이핑·회의·방문), 순간이동·벽 통과 0 · 대시보드(메뉴 12, 직원 패널, 미니맵, 로그, 사용량) · 대표 통제(추가 지시·일시정지·재개·중단·담당자 변경·승인/반려) · 예산 초과 시 사전 승인 · 메모리 · 스킬(SKILL.md 가져오기/내보내기) · 교육 모드·SDAIL·인트로/아웃트로 |
-| ⚠️ 구현했지만 **실제 환경에서 검증하지 못함** | **실제 Anthropic API 키로의 LIVE 실행**(이 개발 환경에 키가 없음) · 실제 GPU에서의 FPS · n8n/Notion/Webhook 실제 전송 · 실사형 GLB 캐릭터 교체 · 브라우저 음성(TTS) |
+| ✅ 동작·자동 검증됨 | 직원 사이 말풍선 대화(업무 이벤트 기반) · 한 번에 실행(리눅스) · 사용 설명서 · 온라인 공개 모드의 로그인·권한(대표/회원) · DEMO 전 과정 · LIVE 파이프라인(**모의 Claude 서버 대상**) · REPLAY · 이벤트 기반 캐릭터 이동(걷기·앉기·타이핑·회의·방문), 순간이동·벽 통과 0 · 대시보드(메뉴 12, 직원 패널, 미니맵, 로그, 사용량) · 대표 통제(추가 지시·일시정지·재개·중단·담당자 변경·승인/반려) · 예산 초과 시 사전 승인 · 메모리 · 스킬(SKILL.md 가져오기/내보내기) · 교육 모드·SDAIL·인트로/아웃트로 |
+| ⚠️ 구현했지만 **실제 환경에서 검증하지 못함** | **실제 Anthropic API 키로의 LIVE 실행**(이 개발 환경에 키가 없음) · 실제 GPU에서의 FPS · **Render 실제 배포** · 윈도우·맥 더블클릭 실행 파일 · n8n/Notion/Webhook 실제 전송 · 실사형 GLB 캐릭터 교체 · 브라우저 음성(TTS) |
 | ⚠️ 부분 충족 | **실사형 3D 캐릭터** — 대표 양일동 + 직원 6명을 실사형 GLB(Microsoft Rocketbox, MIT)로 탑재. 사진 텍스처 기반의 **게임 품질 실사형**이며 초실사·한국인 스캔 모델은 아님. 외모는 대표가 준 참고 사진의 스타일(머리·옷·분위기)만 반영하고 실제 인물 얼굴은 복제하지 않음: [ASSET_LICENSES.md](ASSET_LICENSES.md) · **사무실** — 참고 이미지 없이 "강남 최고급 사무실"로 직접 디자인(모든 재질은 코드로 생성, 사진·외부 모델 미사용) |
-| ⬜ 미구현 (화면에 "미설정/수동"으로 표시) | ChatGPT·Gemini 모델, MCP 직접 연동, Gmail·Calendar·Drive·Sheets·Higgsfield·Vrew·Suno 자동 연동, 로그인·HTTPS |
+| ⬜ 미구현 (화면에 "미설정/수동"으로 표시) | ChatGPT·Gemini 모델, MCP 직접 연동, Gmail·Calendar·Drive·Sheets·Higgsfield·Vrew·Suno 자동 연동, 회원별 개인 계정(지금은 공용 회원 코드) |
 
 인수 테스트 01~20의 항목별 판정(PASS / FAIL / NOT TESTED / BLOCKED): **[TEST_REPORT.md](TEST_REPORT.md)** · 진행 기록: [PROJECT_STATUS.md](PROJECT_STATUS.md)
 
@@ -76,7 +111,7 @@ LIVE를 켜려면 `.env.example`을 `.env`로 복사해 `ANTHROPIC_API_KEY`를 �
 ```bash
 npm test
 ```
-단위 + 통합 테스트 25종(모의 Claude 서버). API 키·비용 불필요, 약 15초.
+단위 + 통합 테스트 27종(모의 Claude 서버). API 키·비용 불필요, 약 15초.
 
 ```bash
 npm run test:browser
@@ -98,7 +133,7 @@ npm run test:browser
 
 - API 키는 서버의 `.env`에만 둡니다. 화면·로그·결과물·저장소에 나타나지 않습니다(자동 테스트로 확인).
 - 외부 발송·게시, 예산 초과, 최종 확정은 **대표 승인 뒤에만** 실행됩니다. 이메일 발송·결제·파일 삭제 기능은 아예 없습니다.
-- 로그인 기능이 없습니다. **본인 PC(localhost)에서만 실행하고 외부에 공개하지 마세요.**
+- 내 PC에서 켤 때는 로그인이 없습니다. **그 상태로는 외부에 공개하지 마세요.** 인터넷에 올릴 때는 `ADMIN_PASSWORD` 를 설정해 로그인을 켭니다(공개 호스팅에서는 비밀번호가 없으면 서버가 켜지지 않습니다) → [docs/DEPLOY_ONLINE.md](docs/DEPLOY_ONLINE.md)
 - 강의에는 가상의 교육용 데이터만 사용하세요. → [SECURITY.md](SECURITY.md)
 
 ## 문서
@@ -106,9 +141,11 @@ npm run test:browser
 | 문서 | 내용 |
 |---|---|
 | [LECTURE_DEMO.md](LECTURE_DEMO.md) | 강의 시연 순서·대본·비상 절차 |
+| **사용 설명서** (`public/manual.html`, 프로그램의 📖 설명서) | 누구나 쉽게 보는 그림 설명서 — 켜는 법부터 문제 해결까지 |
 | [docs/INSTRUCTOR_MANUAL.md](docs/INSTRUCTOR_MANUAL.md) | 교수자용 사용 매뉴얼 |
 | [docs/STUDENT_GUIDE.md](docs/STUDENT_GUIDE.md) | 학생용 개념 설명 자료·활동지 |
 | [docs/API_MCP_GUIDE.md](docs/API_MCP_GUIDE.md) | API 키, n8n·Notion·Webhook, MCP 연결 |
+| [docs/DEPLOY_ONLINE.md](docs/DEPLOY_ONLINE.md) | **온라인에 올리기** — 무료 서버(Render) + 회원 로그인, 버튼 순서대로 |
 | [AGENTS.md](AGENTS.md) · [SKILLS.md](SKILLS.md) | AI 직원 정의 · 스킬 시스템 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) · [EVENT_SCHEMA.md](EVENT_SCHEMA.md) | 구조 · 이벤트 규격 |
 | [SECURITY.md](SECURITY.md) · [ASSET_LICENSES.md](ASSET_LICENSES.md) | 보안·승인 원칙 · 에셋 출처 |

@@ -241,7 +241,7 @@ export class LiveRun {
   // ───────────────────────────── main flow
   async run() {
     try {
-      this.emit({ event_type: 'TASK_RECEIVED', agent_id: 'ATLAS', current_action: `대표 지시 수신: ${this.title}`, target_location: 'CEO_OFFICE', task_status: 'received', data: { instruction: this.instruction } });
+      this.emit({ event_type: 'TASK_RECEIVED', agent_id: 'ATLAS', current_action: `대표 지시 수신: ${this.title}`, target_location: 'CEO_OFFICE', task_status: 'received', data: { instruction: this.instruction, task_title: this.title } });
       await this.pace(14000); // ATLAS walks to the CEO's desk and listens
       await this.planPhase();
       await this.assignPhase();
@@ -287,7 +287,7 @@ export class LiveRun {
     this.setRunStatus('in_progress');
     for (const s of this.plan!.subtasks) {
       await this.gate();
-      this.emit({ event_type: 'TASK_ASSIGNED', agent_id: 'ATLAS', task_id: s.id, current_action: `${s.agent}에게 "${s.title}" 배정`, target_location: AGENTS[s.agent].desk, target_agents: [s.agent] });
+      this.emit({ event_type: 'TASK_ASSIGNED', agent_id: 'ATLAS', task_id: s.id, current_action: `${s.agent}에게 "${s.title}" 배정`, target_location: AGENTS[s.agent].desk, target_agents: [s.agent], data: { task_title: s.title } });
       await this.pace(s.agent === 'ATLAS' ? 300 : 6000); // ATLAS walks to that desk and hands the task over
     }
   }
@@ -372,7 +372,7 @@ export class LiveRun {
       if (!o) continue;
       if (o.agent !== agent && !revising) {
         await this.gate();
-        this.emit({ event_type: 'COLLABORATION_REQUESTED', agent_id: agent, task_id: s.id, current_action: `${o.agent}의 "${o.title}" 결과물을 받아 협업`, target_location: AGENTS[o.agent].desk, target_agents: [o.agent], result_reference: o.artifactId, data: { from: o.agent, dependency: d } });
+        this.emit({ event_type: 'COLLABORATION_REQUESTED', agent_id: agent, task_id: s.id, current_action: `${o.agent}의 "${o.title}" 결과물을 받아 협업`, target_location: AGENTS[o.agent].desk, target_agents: [o.agent], result_reference: o.artifactId, data: { from: o.agent, dependency: d, task_title: o.title } });
         await this.pace(5000);
       }
       depTexts.push(`### [${d}] ${o.title} (작성: ${o.agent})\n${o.text.slice(0, config.messageCharLimit)}`);
@@ -398,7 +398,7 @@ export class LiveRun {
     const a = this.saveTool(agent, s.id, revising ? `${s.title} (수정본)` : s.title, text);
     this.outputs.set(s.id, { artifactId: a.id, text, agent, title: s.title, version: a.version });
     if (!revising) this.done.add(s.id); // before the event, so its progress already counts this subtask
-    this.emit({ event_type: 'SUBTASK_COMPLETED', agent_id: agent, task_id: s.id, current_action: `${revising ? '수정 완료' : '완료'}: ${s.title} (v${a.version})`, target_location: AGENTS[agent].desk, task_status: 'completed', result_reference: a.id });
+    this.emit({ event_type: 'SUBTASK_COMPLETED', agent_id: agent, task_id: s.id, current_action: `${revising ? '수정 완료' : '완료'}: ${s.title} (v${a.version})`, target_location: AGENTS[agent].desk, task_status: 'completed', result_reference: a.id, data: { task_title: s.title } });
   }
 
   private async reviewPhase() {

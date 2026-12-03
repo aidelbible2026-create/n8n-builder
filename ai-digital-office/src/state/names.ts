@@ -55,7 +55,7 @@ export async function renameAgent(id: AgentId, raw: string): Promise<{ name: str
   try {
     const r = await put(id, cleanAgentName(raw));
     if (r.ok) savedOn = 'server';
-    else if (r.status === 400) throw Object.assign(new Error((await r.json().catch(() => ({})))?.error ?? '이 이름은 쓸 수 없습니다.'), { rejected: true });
+    else if (r.status === 400 || r.status === 401 || r.status === 403) throw Object.assign(new Error((await r.json().catch(() => ({})))?.error ?? '이 이름은 쓸 수 없습니다.'), { rejected: true });
   } catch (e) {
     if ((e as { rejected?: boolean }).rejected) throw e;
     // server unreachable (offline DEMO): keep the name in this browser and send it when the server is back

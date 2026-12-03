@@ -16,6 +16,12 @@ import { CEO_SEAT, deskSeat } from './layout';
 import type { CameraMode } from '../state/store';
 import type { AgentLive } from '../state/store';
 
+/** anyone who can talk in the office: the six AI employees and the CEO (the user) */
+export type Talker = AgentId | 'CEO';
+interface Label { obj: CSS2DObject; el: HTMLDivElement; bubble: HTMLDivElement; to: HTMLDivElement; text: HTMLDivElement; left: number; shiftX: number; shiftY: number }
+interface TalkLink { a: Talker; b: Talker; left: number; line: SVGLineElement; dot: SVGCircleElement; t: number }
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
 export const STATUS_COLOR: Record<string, string> = {
   idle: '#64748b', working: '#38bdf8', moving: '#a3e635', collaborating: '#f59e0b', meeting: '#818cf8',
   reviewing: '#f472b6', awaiting_approval: '#facc15', done: '#22c55e', error: '#ef4444',
@@ -37,7 +43,15 @@ export class World {
   /** the human CEO (the user) at the CEO desk — not an AI agent, never walks on its own */
   ceo!: Character;
   ceoRigKind: 'proxy' | 'glb' = 'proxy';
-  labels = {} as Record<AgentId, { obj: CSS2DObject; el: HTMLDivElement; bubble: HTMLDivElement; bubbleUntil: number }>;
+  labels = {} as Record<Talker, Label>;
+  /** speech bubbles and the dotted "who is talking to whom" line can be switched off from the toolbar */
+  bubblesOn = true;
+  /** while the run is paused the bubbles stay on screen so the lecturer can read them out */
+  holdBubbles = false;
+  private links: TalkLink[] = [];
+  /** every bubble that was shown, newest last (tests and debugging) */
+  bubbleLog: { speaker: Talker; to: Talker | null; text: string }[] = [];
+  private linkLayer!: SVGSVGElement;
   private clock = new THREE.Clock();
   private raf = 0;
   private camTween: { from: Shot; to: Shot; t: number; dur: number } | null = null;
@@ -69,6 +83,10 @@ export class World {
     this.labelRenderer = new CSS2DRenderer();
     this.labelRenderer.setSize(w, h);
     this.labelRenderer.domElement.className = 'label-layer';
+    // dotted lines between two people who are talking — drawn under the name tags and bubbles
+    this.linkLayer = document.createElementNS(SVG_NS, 'svg');
+    this.linkLayer.setAttribute('class', 'talk-links');
+    host.appendChild(this.linkLayer);
     host.appendChild(this.labelRenderer.domElement);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -103,13 +121,9 @@ export class World {
     this.ceo.statusRing.visible = false;
     this.scene.add(this.ceo.root);
     {
-      const el = document.createElement('div');
-      el.className = 'agent-label ceo-label';
-      el.innerHTML = `<div class="al-top"><b>${CEO_PROFILE.name}</b><span class="al-title">${CEO_PROFILE.titleKo}</span></div>`;
-      const obj = new CSS2DObject(el);
-      obj.center.set(0.5, 1);
-      obj.position.set(0, 2.05, 0);
-      this.ceo.root.add(obj);
+      const L = this.makeLabel('CEO');
+      L.el.classList.add('ceo-label');
+      L.el.innerHTML = `<div class="al-top"><b>${CEO_PROFILE.name}</b><span class="al-title">${CEO_PROFILE.titleKo}</span></div>`;
     }
 
     // post-processing
@@ -151,21 +165,30 @@ export class World {
     this.resize();
   }
 
-  private makeLabel(id: AgentId) {
+  private charOf(id: Talker) { return id === 'CEO' ? this.ceo : this.chars[id]; }
+  private accentOf(id: Talker) { return id === 'CEO' ? '#eab308' : AGENTS[id].appearance.accent; }
+
+  private makeLabel(id: Talker) {
     const el = document.createElement('div');
     el.className = 'agent-label';
-    el.style.setProperty('--accent', AGENTS[id].appearance.accent);
-    el.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); this.onPick(id); });
+    el.style.setProperty('--accent', this.accentOf(id));
+    if (id !== 'CEO') el.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); this.onPick(id); });
     const bubble = document.createElement('div');
     bubble.className = 'speech-bubble';
+    bubble.style.setProperty('--accent', this.accentOf(id));
+    const to = document.createElement('div');
+    to.className = 'sb-to';
+    const text = document.createElement('div');
+    text.className = 'sb-text';
+    bubble.append(to, text);
     const wrap = document.createElement('div');
     wrap.className = 'label-wrap';
     wrap.append(bubble, el);
     const obj = new CSS2DObject(wrap);
     obj.center.set(0.5, 1);
-    this.chars[id].root.add(obj);
+    this.charOf(id).root.add(obj);
     obj.position.set(0, 2.05, 0);
-    this.labels[id] = { obj, el, bubble, bubbleUntil: 0 };
+    return (this.labels[id] = { obj, el, bubble, to, text, left: 0, shiftX: 0, shiftY: 0 });
   }
 
   updateLabel(id: AgentId, a: AgentLive, selected: boolean, rigKind: string) {
@@ -188,14 +211,131 @@ export class World {
     refreshNameplates(this.office);
   }
 
-  say(id: AgentId, text: string, seconds = 7) {
+  /**
+   * Show a speech bubble over someone's head. With `to`, the bubble names the listener and a dotted line
+   * joins the two for as long as the bubble is up. Display only: nothing here creates work.
+   */
+  say(id: Talker, text: string, seconds = 7, to: Talker | null = null) {
     const L = this.labels[id];
     if (!L) return;
     text = withAgentNames(text);
-    L.bubble.textContent = text.length > 140 ? text.slice(0, 140) + '…' : text;
+    this.charOf(id).talk(Math.min(seconds, 2 + text.length * 0.06));
+    if (!this.bubblesOn) return;
+    this.bubbleLog.push({ speaker: id, to, text });
+    if (this.bubbleLog.length > 400) this.bubbleLog.splice(0, 100);
+    L.text.textContent = text.length > 140 ? text.slice(0, 140) + '…' : text;
+    // the bubble says who is talking to whom, so it still reads when name tags overlap in the wide view
+    const me = id === 'CEO' ? '대표' : AGENTS[id].name;
+    L.to.textContent = to ? `${me} → ${to === 'CEO' ? '대표님' : `${AGENTS[to].name}님`}께` : me;
+    L.bubble.dataset.to = to ?? '';
+    L.bubble.classList.remove('show');
+    void L.bubble.offsetWidth; // restart the pop-in animation when one line follows another
     L.bubble.classList.add('show');
-    L.bubbleUntil = performance.now() + seconds * 1000;
-    this.chars[id].talk(Math.min(seconds, 2 + text.length * 0.06));
+    L.left = seconds;
+    this.links = this.links.filter((k) => { if (k.a !== id) return true; k.line.remove(); k.dot.remove(); return false; });
+    if (to) {
+      const line = document.createElementNS(SVG_NS, 'line');
+      line.setAttribute('stroke', this.accentOf(id));
+      const dot = document.createElementNS(SVG_NS, 'circle');
+      dot.setAttribute('r', '4.5');
+      dot.setAttribute('fill', this.accentOf(id));
+      this.linkLayer.append(line, dot);
+      this.links.push({ a: id, b: to, left: seconds, line, dot, t: 0 });
+    }
+  }
+
+  setBubbles(on: boolean) {
+    this.bubblesOn = on;
+    if (!on) this.clearBubbles();
+  }
+
+  clearBubbles() {
+    for (const L of Object.values(this.labels)) { L.bubble.classList.remove('show'); L.left = 0; }
+    for (const k of this.links) { k.line.remove(); k.dot.remove(); }
+    this.links = [];
+  }
+
+  /** which bubbles are on screen right now (tests and debugging) */
+  bubbleState() {
+    return (Object.keys(this.labels) as Talker[]).filter((id) => this.labels[id].left > 0)
+      .map((id) => ({ speaker: id, to: this.labels[id].bubble.dataset.to || null, text: this.labels[id].text.textContent ?? '' }));
+  }
+
+  private projected = new THREE.Vector3();
+  /** screen position (px inside the host) of a point a little below someone's head; null when behind the camera */
+  private screenOf(id: Talker) {
+    const p = this.charOf(id).headWorldPosition(this.projected);
+    p.y -= 0.12;
+    p.project(this.camera);
+    if (p.z > 1 || p.z < -1) return null;
+    return { x: (p.x * 0.5 + 0.5) * this.host.clientWidth, y: (-p.y * 0.5 + 0.5) * this.host.clientHeight };
+  }
+
+  /** Runs after the labels were positioned: expire bubbles, keep them apart and on screen, redraw the talk lines. */
+  private updateBubbles(real: number) {
+    const dt = this.holdBubbles ? 0 : Math.min(2.5, real) * Math.max(1, Math.min(this.timeScale, 2));
+    const shown: Label[] = [];
+    for (const L of Object.values(this.labels)) {
+      if (L.left <= 0) continue;
+      L.left -= dt;
+      if (L.left <= 0) { L.left = 0; L.bubble.classList.remove('show'); L.bubble.style.translate = ''; L.shiftX = L.shiftY = 0; continue; }
+      shown.push(L);
+    }
+    if (shown.length) {
+      const host = this.host.getBoundingClientRect();
+      // panels that float over the office (run header, toolbars, concept card): a bubble must not hide behind them
+      const obstacles = [...(this.host.parentElement?.querySelectorAll('.run-header, .lecture-bar, .camera-bar, .edu-card') ?? [])]
+        .map((el) => el.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0)
+        .map((b) => ({ left: b.left, right: b.right, top: b.top, bottom: b.bottom, upper: (b.top + b.bottom) / 2 < (host.top + host.bottom) / 2 }));
+      const rects = shown.map((L) => {
+        const r = L.bubble.getBoundingClientRect();
+        return { L, left: r.left - L.shiftX, right: r.right - L.shiftX, top: r.top - L.shiftY, bottom: r.bottom - L.shiftY, x: 0, y: 0 };
+      }).filter((r) => r.right > r.left);
+      type Box = { left: number; right: number; top: number; bottom: number };
+      const hits = (r: (typeof rects)[number], o: Box, ox = 0, oy = 0) =>
+        r.left + r.x < o.right + ox + 6 && r.right + r.x > o.left + ox - 6 && r.top + r.y < o.bottom + oy + 6 && r.bottom + r.y > o.top + oy - 6;
+      // lowest bubble first; anything that would cover an already placed bubble moves up above it
+      rects.sort((a, b) => b.bottom - a.bottom);
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        // keep the whole bubble inside the office view (left / right edges)
+        if (r.left < host.left + 6) r.x = host.left + 6 - r.left;
+        else if (r.right > host.right - 6) r.x = host.right - 6 - r.right;
+        for (let pass = 0; pass < 4; pass++) {
+          let moved = false;
+          for (let j = 0; j < i; j++) if (hits(r, rects[j], rects[j].x, rects[j].y)) { r.y = rects[j].top + rects[j].y - 8 - r.bottom; moved = true; }
+          // panels in the upper half push the bubble down below them, panels in the lower half push it up
+          for (const ob of obstacles) if (hits(r, ob)) { r.y = ob.upper ? ob.bottom + 8 - r.top : ob.top - 8 - r.bottom; moved = true; }
+          // never out of the top or the bottom of the view (the speaker may be outside the picture)
+          if (r.top + r.y < host.top + 4) { r.y = host.top + 4 - r.top; moved = true; }
+          else if (r.bottom + r.y > host.bottom - 4) { r.y = host.bottom - 4 - r.bottom; moved = true; }
+          if (!moved) break;
+        }
+        if (Math.abs(r.x - r.L.shiftX) > 0.5 || Math.abs(r.y - r.L.shiftY) > 0.5) {
+          r.L.shiftX = r.x; r.L.shiftY = r.y;
+          r.L.bubble.style.translate = r.x || r.y ? `${r.x.toFixed(1)}px ${r.y.toFixed(1)}px` : '';
+          r.L.bubble.classList.toggle('shifted', Math.abs(r.x) > 12 || Math.abs(r.y) > 4);
+        }
+      }
+    }
+    if (!this.links.length) return;
+    this.links = this.links.filter((k) => {
+      k.left -= dt;
+      k.t += Math.min(0.1, real);
+      const a = k.left > 0 ? this.screenOf(k.a) : null;
+      const b = a ? this.screenOf(k.b) : null;
+      if (k.left <= 0) { k.line.remove(); k.dot.remove(); return false; }
+      const vis = a && b ? 'visible' : 'hidden';
+      k.line.setAttribute('visibility', vis);
+      k.dot.setAttribute('visibility', vis);
+      if (a && b) {
+        k.line.setAttribute('x1', a.x.toFixed(1)); k.line.setAttribute('y1', a.y.toFixed(1));
+        k.line.setAttribute('x2', b.x.toFixed(1)); k.line.setAttribute('y2', b.y.toFixed(1));
+        const f = (k.t * 0.8) % 1; // a dot travels from the speaker to the listener
+        k.dot.setAttribute('cx', (a.x + (b.x - a.x) * f).toFixed(1)); k.dot.setAttribute('cy', (a.y + (b.y - a.y) * f).toFixed(1));
+      }
+      return true;
+    });
   }
 
   // ───────────────────────── cameras
@@ -308,10 +448,8 @@ export class World {
       this.onTick(h);
       for (const c of list) c.update(h, list, this.camera);
     }
-    const now = performance.now();
     for (const id of AGENT_IDS) {
       const L = this.labels[id];
-      if (L.bubbleUntil && now > L.bubbleUntil) { L.bubble.classList.remove('show'); L.bubbleUntil = 0; }
       // far away → compact name tag (avoids overlapping labels in the overview)
       const far = this.camera.position.distanceTo(this.chars[id].pos) > 11 && !L.el.classList.contains('selected');
       if (far !== L.el.classList.contains('compact')) L.el.classList.toggle('compact', far);
@@ -356,6 +494,7 @@ export class World {
     if (this.quality === 'high') this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
     this.labelRenderer.render(this.scene, this.camera);
+    this.updateBubbles(real);
   };
 
   /** Test/debug helper: advance the simulation without rendering (used by the navigation soak test). */

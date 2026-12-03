@@ -20,6 +20,8 @@ export function TopBar() {
   const [now, setNow] = useState(new Date());
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
   const mock = useStore((s) => s.endpointIsMock);
+  const user = useStore((s) => s.user);
+  const logout = async () => { try { await fetch('/api/auth/logout', { method: 'POST' }); } finally { location.reload(); } };
   const mode = run ? modeInfo(run.mode, mock) : null;
   return (
     <header className="topbar">
@@ -35,10 +37,12 @@ export function TopBar() {
         ))}
       </nav>
       <div className="topbar-right">
+        <a className="manual-link" href="manual.html" target="_blank" rel="noopener" title="누구나 쉽게 보는 사용 설명서를 새 창으로 엽니다">📖 설명서</a>
         {mode ? <span className={`mode-badge ${mode.cls}`} title={mode.desc}>{mode.label}</span> : <span className="mode-badge mode-none">대기 중</span>}
         <span className={`conn ${online ? 'on' : 'off'}`} title={online ? '백엔드 서버 연결됨' : '백엔드 서버 오프라인 — DEMO 모드만 사용 가능'}>
-          {online ? '● 서버' : '○ 서버 오프라인'}{online && (live ? (mock ? ' · LIVE(모의 서버)' : ' · LIVE 가능') : ' · API 키 없음')}
+          {online ? '● 서버' : '○ 서버 오프라인'}{online && (live ? (mock ? ' · LIVE(모의 서버)' : ' · LIVE 가능') : user?.role === 'member' ? ' · 회원 (보기·DEMO)' : ' · API 키 없음')}
         </span>
+        {user && <span className="user-chip" title={user.role === 'admin' ? '대표(관리자)로 로그인했습니다' : '회원으로 로그인했습니다. 보기와 DEMO·REPLAY 시연을 할 수 있습니다.'}>{user.role === 'admin' ? '👑 대표' : `👤 ${user.name}`}<button onClick={logout}>로그아웃</button></span>}
         <span className="clock">{now.toLocaleTimeString('ko-KR', { hour12: false })}</span>
       </div>
     </header>

@@ -72,7 +72,12 @@ interface Store {
   autoCamera: boolean;
   eduMode: boolean;
   voice: boolean;
+  /** show speech bubbles (and the dotted talk line) between employees */
+  bubbles: boolean;
   serverOnline: boolean;
+  /** online mode: the server requires a login; `user` is who is logged in (null on a local PC without login) */
+  authRequired: boolean;
+  user: { name: string; role: 'admin' | 'member' } | null;
   liveAvailable: boolean;
   /** the server talks to a non-Anthropic (test/mock) endpoint — LIVE output is then NOT real Claude output */
   endpointIsMock: boolean;
@@ -130,7 +135,10 @@ export const useStore = create<Store>((set, get) => ({
   autoCamera: true,
   eduMode: true,
   voice: false,
+  bubbles: true,
   serverOnline: false,
+  authRequired: false,
+  user: null,
   liveAvailable: false,
   endpointIsMock: false,
   liveModels: null,

@@ -16,6 +16,8 @@ import { syncNamesFromServer } from './names';
 export const api = async <T = any>(url: string, init?: RequestInit): Promise<T> => {
   const r = await fetch(url, { ...init, headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) } });
   const j = await r.json().catch(() => ({}));
+  // online mode: the login expired while the page was open → show the login page again
+  if (r.status === 401 && (j as { authRequired?: boolean }).authRequired && url !== '/api/health') location.reload();
   if (!r.ok) throw new Error((j as { error?: string }).error ?? `HTTP ${r.status}`);
   return j as T;
 };
@@ -47,8 +49,10 @@ class ClientEngine {
 
   private async checkHealth() {
     try {
-      const h = await api<{ liveAvailable: boolean; endpointIsMock?: boolean; models: { heavy: string; standard: string }; agentNames?: Record<string, string> }>('/api/health');
-      useStore.getState().set({ serverOnline: true, liveAvailable: h.liveAvailable, endpointIsMock: !!h.endpointIsMock, liveModels: h.models });
+      const h = await api<{ liveAvailable: boolean; endpointIsMock?: boolean; models: { heavy: string; standard: string }; agentNames?: Record<string, string>; authRequired?: boolean; auth?: { required: boolean; user: { name: string; role: 'admin' | 'member' } | null } }>('/api/health');
+      // online mode and the login has expired → back to the login page
+      if (h.authRequired && !h.auth) { location.reload(); return; }
+      useStore.getState().set({ serverOnline: true, liveAvailable: h.liveAvailable, endpointIsMock: !!h.endpointIsMock, liveModels: h.models, authRequired: !!h.auth?.required, user: h.auth?.required ? h.auth.user : null });
       void syncNamesFromServer(h.agentNames);
     } catch {
       useStore.getState().set({ serverOnline: false, liveAvailable: false });

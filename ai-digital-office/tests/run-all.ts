@@ -286,6 +286,66 @@ async function main() {
     assert.deepEqual(A.agentNames(), A.DEFAULT_AGENT_NAMES);
   });
 
+  await test('U08', '말풍선 대화: 업무 이벤트에서만 생성, 지시 → 대답 순서(겹치지 않음), 업무 제목은 이벤트 값 그대로, 바뀐 직원 이름 반영', async () => {
+    const A = await import('../shared/agents');
+    const D = await import('../shared/dialogue');
+    const { DemoRunner } = await import('../shared/demoRunner');
+    const { SCENARIOS } = await import('../shared/scenarios');
+    const { AGENT_IDS } = await import('../shared/types');
+    A.applyAgentNames({});
+    let assigned = 0, collab = 0, revisions = 0;
+    for (const sc of SCENARIOS) {
+      const evs: OfficeEvent[] = [];
+      const r = new DemoRunner(sc, (e) => evs.push(e), () => {});
+      let guard = 0;
+      while (!r.isWaitingApproval && guard++ < 500) r.step();
+      r.approve(true);
+      for (const e of evs) {
+        const lines = D.dialogueFor(e);
+        for (const l of lines) {
+          assert.ok(l.text.trim().length >= 4 && [...l.text].length <= 110, `line too short/long for a bubble: ${l.text}`);
+          assert.ok(l.speaker === 'CEO' || AGENT_IDS.includes(l.speaker), 'speaker must be a real person in the office');
+          assert.ok(l.seconds >= 2 && l.seconds <= 6);
+        }
+        // one conversation: the answer starts only after the request has finished
+        for (let i = 1; i < lines.length; i++) assert.ok(lines[i].at >= lines[i - 1].at + lines[i - 1].seconds, 'lines of one conversation must not overlap');
+        const target = e.target_agents?.[0];
+        if (e.event_type === 'TASK_ASSIGNED' && target && target !== e.agent_id) {
+          assigned++;
+          const title = String(e.data?.task_title);
+          assert.ok(title && e.current_action.includes(title), 'the event carries the real task title');
+          assert.equal(lines.length, 2);
+          assert.deepEqual([lines[0].speaker, lines[0].to, lines[1].speaker, lines[1].to], [e.agent_id, target, target, e.agent_id]);
+          assert.ok(lines[0].text.includes(D.shortTitle(title)), `the request names the task: ${lines[0].text}`);
+          assert.ok(lines[0].text.startsWith(`${A.AGENTS[target].name}님`), 'the request addresses the assignee');
+        }
+        if (e.event_type === 'COLLABORATION_REQUESTED') { collab++; assert.equal(lines.length, 2); assert.equal(lines[0].to, target); assert.ok(lines[0].text.includes(D.shortTitle(e.data?.task_title))); }
+        if (e.event_type === 'REVISION_REQUESTED') { revisions++; assert.equal(lines[0].speaker, 'CHECK'); assert.ok(lines[0].text.includes(D.shortTitle(e.data?.issue, 60)), 'the real review issue is quoted'); assert.equal(lines[1].speaker, target); }
+        if (e.event_type === 'TASK_RECEIVED') { assert.deepEqual([lines[0].speaker, lines[0].to, lines[1].speaker], ['CEO', 'ATLAS', 'ATLAS']); assert.ok(lines[0].text.includes(D.shortTitle(sc.title))); }
+        if (e.event_type === 'SUBTASK_COMPLETED') { assert.equal(lines.length, 1); assert.equal(lines[0].speaker, e.agent_id); assert.equal(lines[0].to, null); }
+        // tools, planning, meetings, idle…: no invented small talk (meeting statements are shown verbatim from AGENT_MESSAGE)
+        if (['TOOL_CALL_STARTED', 'TOOL_CALL_FINISHED', 'PLANNING_STARTED', 'PLAN_CREATED', 'MEETING_STARTED', 'AGENT_MESSAGE', 'MEETING_ENDED', 'REVIEW_STARTED', 'TASK_COMPLETED', 'AGENT_IDLE'].includes(e.event_type)) assert.equal(lines.length, 0, `${e.event_type} must not produce template lines`);
+      }
+    }
+    assert.ok(assigned >= 6 && collab >= 1 && revisions >= 1, `scenarios must exercise the conversations (assigned ${assigned}, collab ${collab}, revisions ${revisions})`);
+    // an event recorded before task_title existed (old REPLAY data): the title is read from the sentence
+    const old = { event_type: 'TASK_ASSIGNED', agent_id: 'ATLAS', target_agents: ['NOAH'], current_action: 'NOAH에게 "주간 운영 계획표 작성" 배정' } as unknown as OfficeEvent;
+    assert.ok(D.dialogueFor(old)[0].text.includes('「주간 운영 계획표 작성」'));
+    const self = { ...old, target_agents: ['ATLAS'] } as OfficeEvent;
+    assert.equal(D.dialogueFor(self).length, 0, 'nobody hands a task to themselves out loud');
+    // long titles are cut for the bubble, never the event
+    const long = { ...old, data: { task_title: '가'.repeat(80) } } as unknown as OfficeEvent;
+    assert.ok([...D.dialogueFor(long)[0].text].length < 60);
+    // approval: the CEO's real decision and comment
+    const rej = D.dialogueFor({ event_type: 'APPROVAL_RESOLVED', agent_id: 'CEO', current_action: '', data: { approved: false, comment: '예산 표를 보완해 주세요' } } as unknown as OfficeEvent);
+    assert.ok(rej[0].speaker === 'CEO' && rej[0].text.includes('예산 표를 보완해 주세요') && rej[1].speaker === 'ATLAS');
+    // renamed employees are addressed by their new names
+    try {
+      A.setAgentName('NOAH', '박지훈');
+      assert.ok(D.dialogueFor(old)[0].text.startsWith('박지훈님, '));
+    } finally { A.applyAgentNames({}); }
+  });
+
   // ───────────────────────────── integration
   console.log('\n[2] 통합 테스트 — 앱 서버 + 모의 Claude 서버 (LIVE 파이프라인)');
   const app = await startApp({ ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: FAKE_KEY }, 'app1');
@@ -608,6 +668,93 @@ async function main() {
       assert.equal((await j(appN.base, '/api/agent-names')).names.LUMI, '서연', 'name must be kept after a server restart');
       assert.equal((await j(appN.base, `/api/agents/LUMI/name`, { method: 'PUT', body: JSON.stringify({ name: '' }) })).name, 'LUMI', 'empty name → default');
     } finally { await appN.stop(); }
+  });
+
+  await test('I18', '온라인 공개 모드(로그인): 로그인 전 화면·API 차단, 회원은 보기만(변경·LIVE·감사 기록 403), 대표는 전체, 위조 쿠키 거부, 반복 실패 차단, 재시작 후 로그인 유지·코드 변경 시 해제, 공개 서버는 비밀번호 없이 시작 거부', async () => {
+    const ADMIN = 'test-admin-password-01', CODE = 'class-code-2026';
+    // a public host without a password must refuse to start (never an open office on the internet)
+    await assert.rejects(startApp({ RENDER: 'true' }, 'appOpen'), /ADMIN_PASSWORD/);
+    await assert.rejects(startApp({ ADMIN_PASSWORD: 'short' }, 'appShort'), /10자 이상/);
+    let memberCookie = '';
+    const appA = await startApp({ ADMIN_PASSWORD: ADMIN, MEMBER_CODE: CODE, SESSION_SECRET: 'test-session-secret', ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: FAKE_KEY }, 'appAuth');
+    try {
+      const raw = (url: string, init: RequestInit = {}, cookie = '') => fetch(appA.base + url, { ...init, redirect: 'manual', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...(init.headers ?? {}) } });
+      const loginAs = async (body: unknown) => { const r = await raw('/api/auth/login', { method: 'POST', body: JSON.stringify(body) }); return { r, body: await r.json(), cookie: (r.headers.get('set-cookie') ?? '').split(';')[0], setCookie: r.headers.get('set-cookie') ?? '' }; };
+      // 1) before login: only the login page and a bare health answer
+      const health0 = await (await raw('/api/health')).json();
+      assert.deepEqual(health0, { ok: true, authRequired: true }, 'health must not describe the office to strangers');
+      const home = await raw('/');
+      assert.equal(home.status, 200); assert.match(await home.text(), /로그인한 사람만/);
+      assert.equal((await raw('/manual.html')).status, 401);
+      assert.equal((await raw('/assets/characters/ATLAS.glb')).status, 401);
+      for (const url of ['/api/agents', '/api/runs', '/api/memory', '/api/artifacts', '/api/audit', '/api/stream', '/api/costs']) assert.equal((await raw(url)).status, 401, `${url} must need a login`);
+      assert.equal((await raw('/api/runs', { method: 'POST', body: JSON.stringify({ instruction: '로그인 없이 업무를 지시해 본다', mode: 'live' }) })).status, 401);
+      const me0 = await (await raw('/api/auth/me')).json();
+      assert.deepEqual([me0.authRequired, me0.memberLogin, me0.user], [true, true, null]);
+      // 2) wrong secrets
+      assert.equal((await loginAs({ role: 'member', name: '김학생', code: 'wrong' })).r.status, 401);
+      assert.equal((await loginAs({ role: 'admin', password: CODE })).r.status, 401, 'the member code is not the CEO password');
+      assert.equal((await loginAs({ role: 'member', name: 'A', code: CODE })).r.status, 400, 'a name is required');
+      // 3) member: can look, cannot change the shared office or spend money
+      const m = await loginAs({ role: 'member', name: ' 김학생<b> ', code: CODE });
+      assert.equal(m.r.status, 200); assert.deepEqual(m.body.user, { name: '김학생b', role: 'member' });
+      assert.match(m.setCookie, /HttpOnly/); assert.match(m.setCookie, /SameSite=Lax/);
+      assert.ok(!m.setCookie.includes(CODE) && !Buffer.from(m.cookie.split('=')[1].split('.')[0], 'base64url').toString().includes(CODE), 'the cookie must not carry the member code');
+      const mh = await (await raw('/api/health', {}, m.cookie)).json();
+      assert.equal(mh.auth.user.role, 'member'); assert.equal(mh.liveAvailable, false, 'LIVE is not offered to members');
+      memberCookie = m.cookie;
+      assert.equal((await raw('/api/agents', {}, m.cookie)).status, 200);
+      assert.equal((await raw('/api/runs', {}, m.cookie)).status, 200);
+      const denied = await raw('/api/runs', { method: 'POST', body: JSON.stringify({ instruction: '회원이 LIVE 업무를 지시해 본다', mode: 'live' }) }, m.cookie);
+      assert.equal(denied.status, 403); assert.match((await denied.json()).error, /대표/);
+      assert.equal((await raw('/api/agents/LUMI/name', { method: 'PUT', body: JSON.stringify({ name: '서연' }) }, m.cookie)).status, 403);
+      assert.equal((await raw('/api/memory', { method: 'POST', body: JSON.stringify({ scope: 'company', content: '회원이 쓴 메모' }) }, m.cookie)).status, 403);
+      assert.equal((await raw('/api/skills/x', { method: 'DELETE' }, m.cookie)).status, 403);
+      assert.equal((await raw('/api/audit', {}, m.cookie)).status, 403, 'the audit log (who logged in, what the CEO did) is for the CEO only');
+      assert.equal((await raw('/api/connectors?refresh=1', {}, m.cookie)).status, 403, 'a member cannot make the server contact external services');
+      assert.equal((await raw('/api/connectors', {}, m.cookie)).status, 200);
+      // 4) a forged or edited cookie is worthless
+      const [payload, mac] = m.cookie.split('=')[1].split('.');
+      const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString()), r: 'admin' })).toString('base64url');
+      assert.equal((await raw('/api/agents', {}, `ado_session=${forged}.${mac}`)).status, 401);
+      assert.equal((await raw('/api/agents', {}, 'ado_session=abc.def')).status, 401);
+      // 5) the CEO: everything
+      const a = await loginAs({ role: 'admin', password: ADMIN });
+      assert.equal(a.r.status, 200); assert.equal(a.body.user.role, 'admin');
+      const ah = await (await raw('/api/health', {}, a.cookie)).json();
+      assert.equal(ah.liveAvailable, true);
+      assert.equal((await raw('/api/agents/LUMI/name', { method: 'PUT', body: JSON.stringify({ name: '서연' }) }, a.cookie)).status, 200);
+      assert.equal((await (await raw('/api/agent-names', {}, m.cookie)).json()).names.LUMI, '서연', 'members see what the CEO changed');
+      const audits = await (await raw('/api/audit', {}, a.cookie)).json() as { action: string; target: string; detail: string }[];
+      assert.ok(audits.some((x) => x.action === 'auth.login' && x.target === 'member' && x.detail === '김학생b'));
+      assert.ok(audits.some((x) => x.action === 'auth.login_failed'));
+      assert.ok(!JSON.stringify(audits).includes(ADMIN) && !JSON.stringify(audits).includes(CODE), 'secrets never reach the audit log');
+      assert.ok(!appA.log.join('').includes(ADMIN) && !appA.log.join('').includes(CODE), 'secrets never reach the server log');
+      // 6) logout
+      const out = await raw('/api/auth/logout', { method: 'POST' }, a.cookie);
+      assert.match(out.headers.get('set-cookie') ?? '', /Max-Age=0/);
+      // 7) guessing is stopped
+      let last = 0;
+      for (let i = 0; i < 9; i++) last = (await loginAs({ role: 'admin', password: `guess-${i}` })).r.status;
+      assert.equal(last, 429);
+      assert.equal((await loginAs({ role: 'admin', password: ADMIN })).r.status, 429, 'blocked for a while even with the right password');
+      assert.equal((await loginAs({ role: 'member', name: '박학생', code: CODE })).r.status, 200, 'wrong 대표 passwords do not lock members out (counted per role)');
+    } finally { await appA.stop(); }
+    // a free host restarts often: with the same SESSION_SECRET people stay logged in; a changed member code logs members out
+    const appB = await startApp({ ADMIN_PASSWORD: ADMIN, MEMBER_CODE: CODE, SESSION_SECRET: 'test-session-secret' }, 'appAuthRestart');
+    try { assert.equal((await fetch(appB.base + '/api/agents', { headers: { cookie: memberCookie } })).status, 200, 'the login survives a restart'); } finally { await appB.stop(); }
+    const appC = await startApp({ ADMIN_PASSWORD: ADMIN, MEMBER_CODE: 'new-class-code-2027', SESSION_SECRET: 'test-session-secret' }, 'appAuthNewCode');
+    try { assert.equal((await fetch(appC.base + '/api/agents', { headers: { cookie: memberCookie } })).status, 401, 'old member logins end when the code changes'); } finally { await appC.stop(); }
+    // members may be allowed to start LIVE when the CEO decides so
+    const appL = await startApp({ ADMIN_PASSWORD: ADMIN, MEMBER_CODE: CODE, MEMBER_CAN_LIVE: '1', ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: FAKE_KEY }, 'appAuthLive');
+    try {
+      const r = await fetch(appL.base + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role: 'member', name: '이학생', code: CODE }) });
+      const cookie = (r.headers.get('set-cookie') ?? '').split(';')[0];
+      const h = await (await fetch(appL.base + '/api/health', { headers: { cookie } })).json();
+      assert.equal(h.liveAvailable, true);
+      const put = await fetch(appL.base + '/api/agents/LUMI/name', { method: 'PUT', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ name: '서연' }) });
+      assert.equal(put.status, 403, 'even then a member cannot change the shared office');
+    } finally { await appL.stop(); }
   });
 
   await test('S01', '저장소: 소스·문서·빌드 결과물에 비밀키 형태 문자열이 없다, .env는 git 추적 제외', () => {

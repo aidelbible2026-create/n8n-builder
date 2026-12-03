@@ -20,6 +20,7 @@ npm install            # 최초 1회
 npm run dev            # 개발: 서버(8787) + Vite(5173, /api 프록시)
 npm run build          # 타입 검사 + 프런트 빌드(dist)
 npm start              # 운영: 서버가 dist까지 제공 → http://localhost:8787
+npm run launch         # 한 번에: 설치·빌드가 필요하면 하고, 서버를 켜고, 브라우저를 연다 (= 실행 파일 더블클릭)
 npm run typecheck
 npm test               # 단위 + 통합(모의 Claude 서버). API 키·비용 불필요. 약 15초
 npm run test:browser   # 실제 Chromium으로 DEMO/LIVE(모의)/REPLAY. build 먼저. Playwright 필요. 약 20분(GPU 없을 때). 일부만: `npx tsx tests/browser-tests.ts B01,B03`
@@ -32,12 +33,12 @@ Node 22.13 이상 필요(`node:sqlite`). 소스 변경 후 운영 서버로 확�
 
 ```
 shared/      서버·브라우저 공용: types(이벤트 규격), agents(직원 정의), scenarios, demoRunner, education(개념 카드·SDAIL)
-server/      index(REST·SSE) engine(LiveRun 파이프라인) llm(Claude 호출) db memory skills connectors pricing config
+server/      index(REST·SSE) auth(로그인·역할) engine(LiveRun 파이프라인) llm(Claude 호출) db memory skills connectors pricing config
 src/office3d layout(좌표 원본) office textures nav humanoid pose character director world
 src/state    store(zustand) engine(이벤트 허브: LIVE/DEMO/REPLAY)
 src/components  TopBar OfficeView RightPanel BottomBar ApprovalModal StoryOverlay tabs/*
 tests/       run-all.ts  browser-tests.ts  mock-claude-server.ts  nav-soak.browser.js
-docs/        API_MCP_GUIDE  STUDENT_GUIDE  INSTRUCTOR_MANUAL  screenshots/
+docs/        API_MCP_GUIDE  STUDENT_GUIDE  INSTRUCTOR_MANUAL  DEPLOY_ONLINE  manual/(설명서 원본)  screenshots/
 data/        (실행 시 생성, git 제외) office.db + artifacts/
 ```
 
@@ -58,6 +59,10 @@ data/        (실행 시 생성, git 제외) office.db + artifacts/
 - 캐릭터: Microsoft Rocketbox(MIT) 기반 실사형 GLB 7종(대표 양일동 + 직원 6명) 탑재. 배역·보정은 `tools/characters/`. 초실사·한국인 스캔 모델은 아님(ASSET_LICENSES.md).
 - 캐릭터 외모는 대표가 준 참고 사진의 스타일(머리·옷·분위기)만 반영. 실제 인물 얼굴은 복제하지 않음. ATLAS는 총괄이사(여) — 동아시아인 얼굴형 원본(Female_Adult_11) 사용.
 - 직원 이름: 대표가 **직원 관리** 탭에서 언제든 변경. `AGENTS[id].name`이 표시 이름이고 ID(ATLAS…)는 절대 바꾸지 않는다. 화면에 ID를 직접 찍지 말고 `agentLabel(id)`·`withAgentNames(text)`(`shared/agents.ts`)를 쓴다. 저장: 서버 `settings` 테이블 + 브라우저 localStorage(`src/state/names.ts`). 이름 변경은 업무 이벤트가 아니다(3D는 표시만 갱신).
+- 말풍선 대화: 직원 사이 말풍선은 `shared/dialogue.ts`의 `dialogueFor(event)`가 **업무 이벤트에서만** 만든다(요청 → 대답, 한 대화의 줄은 겹치지 않음). 내용(업무 제목·지적·대표 의견)은 이벤트 값 그대로, 인사말만 정형 문구 — 새 문구를 넣을 때 이 구분을 지키고 문서(EVENT_SCHEMA.md 4절 7)에 적는다. 표시는 `World.say(speaker, text, seconds, to)`(머리말 "누가 → 누구님께", 점선 연결, 겹침·화면 밖 방지, 일시정지 중 유지, `bubbleLog`/`bubbleState()`는 시험용). 3D 쪽에서 말을 지어내지 말 것.
+- 실행 파일: `START-WINDOWS.bat`·`START-MAC.command`·`start.sh` → `tools/launch.mjs`(Node 내장 기능만 사용: 버전 확인 → 필요 시 `npm install` → 소스가 `dist`보다 새로우면 빌드 → 서버 → 브라우저). `.bat`은 CRLF(`.gitattributes`).
+- 온라인 공개 모드: `ADMIN_PASSWORD` 가 있으면 `server/auth.ts`의 `guard`가 모든 경로를 막는다(로그인 전: 로그인 페이지·401). 역할은 대표(`admin`, 전부)와 회원(`member`, GET만 — `/api/audit`·커넥터 새로 확인 제외; `MEMBER_CAN_LIVE=1`이면 `POST /api/runs`만 추가). 세션은 서명 쿠키(디스크 불필요). **새 API를 추가할 때 서버 상태를 바꾸는 것은 GET으로 만들지 말 것**(회원에게 열린다). 배포 설정은 저장소 맨 위 `render.yaml`, 안내는 `docs/DEPLOY_ONLINE.md`. 시험: I18(API)·B11(브라우저). 실제 Render 배포는 NOT TESTED.
+- 사용 설명서: 원본 `docs/manual/manual.src.html` → `python3 tools/build_manual.py` → `public/manual.html` + `public/manual-img/`(자동 시험 스크린샷을 줄인 것). 화면이 바뀌면 스크린샷을 다시 찍고 이 스크립트를 다시 실행.
 - 사무실: 강남 최고급 사옥 콘셉트로 직접 디자인(대리석·월넛·황동·석양 스카이라인). 재질은 전부 `textures.ts`의 코드 생성. 천장은 아래에서만 보이게(위에서 내려다보는 카메라용) 만든 것이니 양면으로 바꾸지 말 것.
 
 ## 커밋

@@ -1,0 +1,29 @@
+# AI DIGITAL OFFICE — Render(render.com) 무료 배포 설정 (Blueprint)
+#
+# 쓰는 법: Render 대시보드 → New → Blueprint → 이 저장소 선택 → 아래 두 값을 Render 화면에 입력.
+#   ADMIN_PASSWORD  대표(관리자) 비밀번호 — 10자 이상
+#   MEMBER_CODE     회원에게 알려 줄 입장 코드 — 6자 이상, 대표 비밀번호와 다르게
+# 이 두 값은 Render 화면에만 입력합니다. 이 파일·채팅·메일에 적지 마세요.
+#
+# 무료 요금제의 한계(자세한 내용: ai-digital-office/docs/DEPLOY_ONLINE.md)
+#   - 15분 동안 접속이 없으면 잠들고, 다음 접속 때 깨어나는 데 1분쯤 걸립니다.
+#   - 저장 공간이 유지되지 않습니다. 서버가 다시 켜지면 LIVE 기록·기억·바꾼 직원 이름이 초기화됩니다.
+#   - ANTHROPIC_API_KEY 는 넣지 않아도 됩니다(DEMO·REPLAY 는 키 없이 동작). LIVE 는 유료 API 를 씁니다.
+services:
+  - type: web
+    name: ai-digital-office
+    runtime: node
+    plan: free
+    rootDir: ai-digital-office
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: MEMBER_CODE
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: PUBLIC_MODE
+        value: "1"

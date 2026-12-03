@@ -143,16 +143,40 @@ async function main() {
       return { glbModels: info.glb + 1, proxyModels: info.proxy };
     });
 
-    await test('B02', 'DEMO 시나리오 A: 화면 조작으로 시작→회의→검증→승인 창(DEMO 표시)→승인→완료, 캐릭터가 실제로 이동', async () => {
+    await test('B02', 'DEMO 시나리오 A: 화면 조작으로 시작→직원 간 말풍선 대화(지시→대답)→회의→검증→승인 창(DEMO 표시)→승인→완료, 캐릭터가 실제로 이동', async () => {
       await page.click('.tabs .tab:has-text("업무 지시")');
       await page.click('.scenario >> nth=0');
       await page.click('.mode-pick label:has-text("DEMO")');
       await ev(`window.__engine.setSpeed(3)`);
+      await ev('window.__world.bubbleLog.length = 0');
       await page.click('button.primary.big');
       await ev('window.__mon.reset()');
       await page.waitForSelector('.mode-strip', { timeout: 20000 });
       assert.match(await page.textContent('.mode-strip') ?? '', /DEMO/);
       assert.match(await page.textContent('.mode-badge') ?? '', /DEMO/);
+      // speech bubbles between employees: pause the run at the first hand-over (bubbles stay up while paused) and look at it
+      await ev(`(() => { window.__held = false; window.__holdTimer = setInterval(() => { const w = window.__world; if (!window.__held && w.bubbleState().some((b) => b.speaker === 'ATLAS' && b.to && b.to !== 'CEO')) { window.__held = true; window.__engine.pause(); } }, 40); })()`);
+      { const t0 = Date.now(); while (Date.now() - t0 < 120000 && !(await ev<boolean>('window.__held'))) await sleep(500); }
+      await ev('clearInterval(window.__holdTimer)');
+      assert.ok(await ev<boolean>('window.__held'), 'ATLAS never showed a speech bubble while handing a task to an employee');
+      await sleep(4000);
+      assert.equal(await ev<boolean>('window.__world.holdBubbles'), true, 'a paused run keeps its speech bubbles on screen');
+      const bubbleDom = await ev<{ who: string[]; lines: number; dots: number }>(`(() => ({ who: [...document.querySelectorAll('.speech-bubble.show .sb-to')].map((x) => x.textContent), lines: document.querySelectorAll('.talk-links line').length, dots: document.querySelectorAll('.talk-links circle').length }))()`);
+      assert.ok(bubbleDom.who.some((w) => /^ATLAS → .+님께$/.test(w)), `the bubble must say who is talking to whom: ${bubbleDom.who.join(' | ')}`);
+      assert.ok(bubbleDom.lines >= 1 && bubbleDom.dots >= 1, 'a dotted line joins the two people who are talking');
+      // the automatic camera may be close on one desk: wherever the speaker is, the bubble stays inside the office view and clear of the toolbars
+      const outside = await ev<string[]>(`(() => { const h = document.querySelector('.gl-host').getBoundingClientRect(); const bars = [...document.querySelectorAll('.run-header, .lecture-bar, .camera-bar, .edu-card')].map((e) => ({ c: e.className, r: e.getBoundingClientRect() })); const bad = []; for (const b of document.querySelectorAll('.speech-bubble.show')) { const r = b.getBoundingClientRect(); if (!r.width) continue; /* speaker behind the camera: not drawn at all */ const box = [r.left, r.top, r.right, r.bottom].map(Math.round).join(','); if (r.left < h.left - 1 || r.right > h.right + 1 || r.top < h.top - 1 || r.bottom > h.bottom + 1) bad.push('outside the view: ' + box + ' ' + b.textContent); for (const o of bars) if (!(r.right <= o.r.left || r.left >= o.r.right || r.bottom <= o.r.top || r.top >= o.r.bottom)) bad.push('behind ' + o.c + ': ' + box + ' ' + b.textContent); } return bad; })()`);
+      assert.deepEqual(outside, [], 'a speech bubble is outside the office view or hidden behind a toolbar');
+      // photograph the conversation from a camera that shows both people
+      await ev(`(() => { const w = window.__world; window.__store.getState().set({ autoCamera: false, cameraMode: 'free' }); w.setCameraMode('free'); w.camTween = null; w.camera.position.set(0.4, 6.2, 3.4); w.controls.target.set(0.2, 1.0, -4.6); w.controls.update(); })()`);
+      await sleep(5000);
+      await shot('13-speech-bubbles');
+      await page.click('.camera-bar button:has-text("시네마틱")');
+      // the toolbar switch hides every bubble at once and brings the feature back
+      await page.click('.lecture-bar button:has-text("말풍선")');
+      assert.equal(await ev<number>(`document.querySelectorAll('.speech-bubble.show').length + document.querySelectorAll('.talk-links line').length`), 0, 'bubbles off: nothing may stay on screen');
+      await page.click('.lecture-bar button:has-text("말풍선")');
+      await page.click('.lecture-bar button:has-text("재개")');
       await waitEvent('MEETING_STARTED', 120000);
       assert.ok(await meetingShot('02-demo-meeting', ['ATLAS', 'LUMI', 'NOAH']), 'DEMO: meeting participants must sit at the meeting table together');
       await page.waitForSelector('.modal', { timeout: 300000 });
@@ -168,6 +192,18 @@ async function main() {
       assert.equal(usage.calls, 0, 'DEMO must not count API calls'); assert.equal(usage.cost, 0);
       const m = await mon();
       commonMotionChecks(m);
+      // every conversation on screen belongs to a work event of this run, in the order request → answer
+      const said = await ev<{ speaker: string; to: string | null; text: string }[]>('window.__world.bubbleLog');
+      const idx = (sp: string, to: string | null, re: RegExp) => said.findIndex((b) => b.speaker === sp && b.to === to && re.test(b.text));
+      assert.ok(idx('CEO', 'ATLAS', /대학생을 위한 AI 교육 프로그램 기획/) >= 0, 'the CEO gives the instruction to ATLAS in a bubble');
+      for (const [who, title] of [['LUMI', 'AI 교육 수요 및 사례 조사'], ['NOAH', '교육 프로그램 기획서 작성'], ['CODE', '참여 신청·운영 자동화 설계'], ['PIXEL', '홍보 포스터·PPT·쇼츠 기획']] as const) {
+        const ask = idx('ATLAS', who, new RegExp(title));
+        const answer = said.findIndex((b, i) => i > ask && b.speaker === who && b.to === 'ATLAS');
+        assert.ok(ask >= 0 && answer > ask, `ATLAS must hand "${title}" to ${who} in a bubble and ${who} must answer (ask ${ask}, answer ${answer})`);
+        assert.ok(idx(who, null, new RegExp(`${title}.*완료`)) > answer, `${who} reports the finished task`);
+      }
+      assert.ok(said.some((b) => b.speaker === 'CHECK' && b.to && /수정/.test(b.text)), 'CHECK asks for a revision in a bubble');
+      assert.ok(said.some((b) => b.to === 'CEO' && /승인 부탁/.test(b.text)), 'the approval request is spoken to the CEO');
       assert.ok(m.ceoVisit.ATLAS < 0.6, `ATLAS never went to the CEO desk (min ${m.ceoVisit.ATLAS.toFixed(2)} m)`);
       assert.ok(m.rooms.ATLAS.MEETING_ROOM > 0, 'ATLAS never entered the meeting room');
       assert.ok(Object.keys(m.walked).filter((id) => m.walked[id] > 5).length >= 4, 'most agents should have walked');
@@ -191,6 +227,7 @@ async function main() {
       await page.click('.scenario >> nth=0');
       await page.click('.mode-pick label:has-text("LIVE")');
       const n0 = mock.requests.length;
+      await ev('window.__world.bubbleLog.length = 0');
       await page.click('button.primary.big');
       await ev('window.__mon.reset()');
       await page.waitForSelector('.mode-strip', { timeout: 20000 });
@@ -228,6 +265,11 @@ async function main() {
       const m = await mon();
       await dismissOverlay();
       commonMotionChecks(m);
+      // LIVE: the bubbles quote the task titles of the plan the backend really made (mock endpoint here)
+      const livePlan = await ev<{ agent: string; title: string }[]>(`window.__store.getState().events.filter((e) => e.event_type === 'TASK_ASSIGNED' && e.target_agents[0] !== e.agent_id).map((e) => ({ agent: e.target_agents[0], title: String(e.data.task_title) }))`);
+      const liveSaid = await ev<{ speaker: string; to: string | null; text: string }[]>('window.__world.bubbleLog');
+      assert.ok(livePlan.length >= 3, 'the live plan assigns tasks to several employees');
+      for (const p of livePlan) assert.ok(liveSaid.some((b) => b.speaker === 'ATLAS' && b.to === p.agent && b.text.includes([...p.title].slice(0, 12).join(''))), `LIVE: no bubble for the real task "${p.title}" → ${p.agent}`);
       // the work drives the movement:
       assert.ok(m.ceoVisit.ATLAS < 0.6, `TASK_RECEIVED: ATLAS must walk to the CEO desk (min ${m.ceoVisit.ATLAS.toFixed(2)} m)`);
       if (process.env.DEBUG_TRACE) console.log((await ev<string[]>(`window.__director.debugTrace('')`)).filter((l) => /ATLAS|EV /.test(l)).join('\n'));
@@ -272,7 +314,7 @@ async function main() {
       return { maxStepM: +Math.max(...Object.values(m.maxStep)).toFixed(3) };
     });
 
-    await test('B05', '카메라 8종 전환·탭 12개 열기·직원 선택(인스펙터) 시 오류 없음', async () => {
+    await test('B05', '카메라 8종 전환·탭 12개 열기·직원 선택(인스펙터) 시 오류 없음, 사용 설명서(📖) 열림·그림 표시', async () => {
       const e0 = errors.length;
       await dismissOverlay();
       await ev(`window.__engine.reset()`);
@@ -287,6 +329,21 @@ async function main() {
       for (const t of tabs) { await page.click(`.tabs .tab:has-text("${t}") >> nth=0`); await sleep(500); }
       await page.click('.tabs .tab:has-text("도구 연동")'); await sleep(1500);
       await shot('09-tools');
+      await page.click('.tabs .tab:has-text("업무 지시")'); await sleep(1500);
+      await shot('14-command-tab');
+      // the easy user manual opens from the top bar and is served next to the app (works offline: no external script)
+      assert.equal(await page.getAttribute('.manual-link', 'href'), 'manual.html');
+      const manual = await page.context().newPage();
+      const manualErrors: string[] = [];
+      manual.on('pageerror', (e: Error) => manualErrors.push(e.message));
+      await manual.goto(new URL('manual.html', page.url()).href, { waitUntil: 'load' });
+      const man = await manual.evaluate(() => ({ title: document.title, sections: document.querySelectorAll('main section[id]').length, toc: [...document.querySelectorAll('.toc a')].every((a) => !!document.querySelector(a.getAttribute('href')!)), images: [...document.images].map((i) => i.complete && i.naturalWidth > 0), scripts: document.scripts.length, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 }));
+      await manual.close();
+      assert.match(man.title, /사용 설명서/);
+      assert.ok(man.sections >= 12 && man.toc, 'every table-of-contents entry must lead to a section');
+      assert.ok(man.images.length >= 6 && man.images.every(Boolean), 'manual screenshots must load');
+      assert.equal(man.scripts, 0); assert.equal(man.overflow, false, 'the manual must not scroll sideways');
+      assert.deepEqual(manualErrors, []);
       const connected = await ev<number>(`document.querySelectorAll('.conn-status.connected, .st-connected').length`);
       assert.equal(connected, 0, 'nothing may be shown as connected in this test environment');
       await page.click('.tabs .tab:has-text("실시간 관제")');
@@ -487,6 +544,72 @@ async function main() {
       } finally {
         await p2.close().catch(() => {});
         srv.close();
+      }
+    });
+
+    await test('B11', '온라인 공개 모드(브라우저): 로그인 화면만 보임 → 틀린 코드 거부 → 회원 로그인(이름 표시, DEMO 시작 가능, 변경은 거부) → 로그아웃 → 대표 로그인(LIVE 가능)', async () => {
+      const ADMIN = 'browser-admin-pass-01', CODE = 'class-2026';
+      const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'ado-browser-auth-'));
+      const port2 = port + 301;
+      const log2: string[] = [];
+      const proc2 = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { cwd: ROOT, env: { ...process.env, NODE_ENV: 'production', PUBLIC_MODE: '1', PORT: String(port2), DATA_DIR: tmp2, ADMIN_PASSWORD: ADMIN, MEMBER_CODE: CODE, SESSION_SECRET: 'browser-test-secret', ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: 'mock-not-a-real-key-000' }, stdio: ['ignore', 'pipe', 'pipe'] });
+      proc2.stdout!.on('data', (d) => log2.push(String(d))); proc2.stderr!.on('data', (d) => log2.push(String(d)));
+      const base2 = `http://127.0.0.1:${port2}`;
+      for (let i = 0; i < 100; i++) { try { if ((await fetch(`${base2}/api/health`)).ok) break; } catch { /* */ } await sleep(150); if (i === 99) throw new Error('auth server did not start\n' + log2.join('')); }
+      const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });   // its own cookies
+      const p3 = await ctx.newPage();
+      const e3: string[] = [];
+      p3.on('pageerror', (e: Error) => e3.push(e.message));
+      const appReady = () => p3.waitForFunction('window.__world && window.__store && window.__store.getState().user', null, { timeout: 90000 });
+      try {
+        // 1) before login: only the login page — the office is not sent to the browser at all
+        await p3.goto(`${base2}/`, { waitUntil: 'domcontentloaded' });
+        assert.match(await p3.title(), /로그인/);
+        assert.equal(await p3.evaluate('typeof window.__world'), 'undefined');
+        assert.equal(await p3.evaluate(`document.querySelectorAll('script[src]').length`), 0, 'the app bundle must not be served before login');
+        await p3.fill('#name', '김학생'); await p3.fill('#code', '••••••••••');
+        await p3.screenshot({ path: path.join(SHOTS, '15-online-login.jpg'), type: 'jpeg', quality: 84 });
+        // 2) a wrong code is refused with a plain message
+        await p3.fill('#code', 'wrong-code'); await p3.click('#go');
+        await p3.waitForFunction(`document.getElementById('msg').textContent.length > 0`, null, { timeout: 15000 });
+        const wrongMsg = await p3.textContent('#msg') ?? '';
+        assert.match(wrongMsg, /맞지 않|틀렸|확인/);
+        // 3) member
+        await p3.fill('#code', CODE); await p3.click('#go');
+        await appReady();
+        const member = await p3.evaluate(`(() => { const S = window.__store.getState(); return { user: S.user, authRequired: S.authRequired, live: S.liveAvailable }; })()`) as { user: { name: string; role: string }; authRequired: boolean; live: boolean };
+        assert.deepEqual(member.user, { name: '김학생', role: 'member' }); assert.equal(member.authRequired, true); assert.equal(member.live, false);
+        assert.match(await p3.textContent('.user-chip') ?? '', /김학생/);
+        assert.match(await p3.textContent('.conn') ?? '', /회원/);
+        // a member cannot change the shared office (asked through the same helper the screen uses)
+        const denied = await p3.evaluate(`fetch('/api/agents/LUMI/name', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '서연' }) }).then(async (r) => ({ status: r.status, error: (await r.json()).error }))`) as { status: number; error: string };
+        assert.equal(denied.status, 403); assert.match(denied.error, /대표/);
+        // …but can start a DEMO, which runs in this browser only
+        if (await p3.$('.story')) await p3.evaluate(`window.__store.getState().set({ overlay: null })`);
+        await p3.click('.tabs .tab:has-text("강의 시연")');
+        await p3.click('button:has-text("DEMO A.")');
+        await p3.waitForSelector('.mode-strip', { timeout: 30000 });
+        assert.match(await p3.textContent('.mode-strip') ?? '', /DEMO/);
+        await p3.waitForFunction(`window.__store.getState().events.some((e) => e.event_type === 'TASK_RECEIVED')`, null, { timeout: 60000 });
+        const serverRuns = await p3.evaluate(`fetch('/api/runs').then((r) => r.json()).then((j) => j.length)`) as number;
+        assert.equal(serverRuns, 0, 'a member DEMO must not create anything on the server');
+        // 4) logout → login page again
+        await p3.click('.user-chip button');
+        await p3.waitForFunction(`document.title.includes('로그인')`, null, { timeout: 30000 });
+        assert.equal((await fetch(`${base2}/api/agents`)).status, 401);
+        // 5) the CEO
+        await p3.click('#t-admin'); await p3.fill('#password', ADMIN); await p3.click('#go');
+        await appReady();
+        const admin = await p3.evaluate(`(() => { const S = window.__store.getState(); return { user: S.user, live: S.liveAvailable }; })()`) as { user: { name: string; role: string }; live: boolean };
+        assert.equal(admin.user.role, 'admin'); assert.equal(admin.live, true, 'the CEO gets LIVE when the server has a key');
+        assert.match(await p3.textContent('.user-chip') ?? '', /대표/);
+        assert.deepEqual(e3, [], 'page errors in login mode');
+        assert.ok(!log2.join('').includes(ADMIN) && !log2.join('').includes(CODE), 'secrets must not reach the server log');
+        return { wrongCodeMessage: wrongMsg, member: member.user, memberLive: member.live, memberChange: denied.status, adminLive: admin.live };
+      } finally {
+        await ctx.close().catch(() => {});
+        proc2.kill('SIGTERM');
+        fs.rmSync(tmp2, { recursive: true, force: true });
       }
     });
 

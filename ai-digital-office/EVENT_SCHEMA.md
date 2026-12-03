@@ -39,7 +39,7 @@
 | `TASK_RECEIVED` | ATLAS | 대표의 업무 지시가 백엔드에 접수됨 | ATLAS가 대표실로 걸어가 지시를 듣고 고개를 끄덕임 |
 | `PLANNING_STARTED` | ATLAS | 계획 수립용 Claude 호출 시작 | ATLAS가 자리로 돌아가 앉아 타이핑 |
 | `PLAN_CREATED` | ATLAS | 계획(JSON)이 검증·저장됨. `data.plan`에 하위 업무 목록 | ATLAS가 메모 작성 |
-| `TASK_ASSIGNED` | ATLAS | 하위 업무 1건이 담당자에게 배정됨 (`target_agents[0]`) | ATLAS가 담당자 자리로 걸어가 말로 전달, 담당자는 듣고 끄덕임 |
+| `TASK_ASSIGNED` | ATLAS | 하위 업무 1건이 담당자에게 배정됨 (`target_agents[0]`, `data.task_title`) | ATLAS가 담당자 자리로 걸어가 말풍선으로 전달("○○님, 「업무 제목」 맡아 주세요"), 담당자가 대답하고 끄덕임 |
 | `RESEARCH_STARTED` | LUMI | 조사 업무 실행 시작 | 자리에 앉아 타이핑(검색) |
 | `DOCUMENT_WRITING` | NOAH | 문서 작성 업무 실행 시작 | 자리에 앉아 타이핑 |
 | `DEVELOPMENT_STARTED` | CODE | 개발·자동화 설계 실행 시작 | 자리에 앉아 타이핑 |
@@ -84,6 +84,20 @@
 4. **모드 표시** — 모든 이벤트에 `mode`가 있으며, 화면 상단 띠·배지·승인 창·결과물에 LIVE / DEMO / REPLAY가 표시됩니다.
 5. **비공개 추론 비표시** — `current_action`과 `data`에는 계획·도구 호출·발언·결과 같은 관찰 가능한 정보만 담습니다. 모델의 내부 사고 과정은 요청하지도, 저장하지도, 표시하지도 않습니다.
 6. **저장** — LIVE 이벤트는 순서 번호와 함께 DB에 저장되며, REPLAY는 이 기록을 그대로 재생합니다(테스트 I05).
+7. **말풍선은 이벤트에서만** — 직원 사이의 말풍선(`shared/dialogue.ts`)은 아래 이벤트가 왔을 때만 만들어집니다. 말풍선 속 **업무 제목(`data.task_title`)·수정 요청(`data.issue`)·대표 의견(`data.comment`)·추가 지시(`data.text`)는 이벤트 값 그대로**이고, 그것을 감싸는 인사말("…맡아 주세요", "네, 바로 시작하겠습니다")은 **화면용 정형 문구**입니다(모델 출력이 아님). 회의 발언은 `AGENT_MESSAGE`의 `data.text`를 그대로 보여 줍니다. 도구 호출·계획·대기 이벤트에는 말을 지어내지 않습니다(테스트 U08·B02·B03).
+
+| 이벤트 | 말하는 사람 → 듣는 사람 | 말풍선 |
+|---|---|---|
+| `TASK_RECEIVED` | 대표 → ATLAS, ATLAS → 대표 | "○○님, 「업무 제목」 진행해 주세요." → "네, 대표님. 계획부터 세우겠습니다." |
+| `TASK_ASSIGNED` | 배정자 → 담당자, 담당자 → 배정자 | "○○님, 「업무 제목」 맡아 주세요." → 담당자별 대답 |
+| `COLLABORATION_REQUESTED` | 받는 직원 → 결과물 주인, 주인 → 받는 직원 | "○○님, 「결과물 제목」 결과물 받아서 이어서 작업할게요." → "네, 결과물 공유해 두었습니다." |
+| `REVISION_REQUESTED` | CHECK → 담당자, 담당자 → CHECK | "○○님, 수정 부탁드려요: (`data.issue`)" → "네, 바로 수정하겠습니다." |
+| `SUBTASK_COMPLETED` | 담당자 (혼잣말) | "「업무 제목」 완료했습니다." |
+| `APPROVAL_REQUIRED` | 요청자 → 대표 | "대표님, 「승인 제목」 승인 부탁드립니다." |
+| `APPROVAL_RESOLVED` | 대표 → ATLAS, ATLAS → 대표 | "승인합니다." / "반려합니다: (`data.comment`)" → 대답 |
+| `CEO_DIRECTIVE` | 대표 → 대상 직원, 직원 → 대표 | "○○님, 추가 지시입니다: (`data.text`)" → "네, 대표님. 추가 지시 확인했습니다." |
+
+`data.task_title`이 없는 예전 기록(REPLAY)은 `current_action`의 따옴표 안 제목을 읽습니다.
 
 ## 5. 전달 경로
 

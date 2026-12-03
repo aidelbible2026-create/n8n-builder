@@ -172,7 +172,7 @@ export class DemoRunner {
     type EvStep = Extract<Step, { kind: 'event' }>;
     const ev = (wait: number, e: Omit<EvStep, 'kind' | 'wait'>) => S.push({ kind: 'event', wait, ...e });
 
-    ev(0.5, { ev: { event_type: 'TASK_RECEIVED', agent_id: 'ATLAS', current_action: `대표 지시 수신: ${sc.title}`, target_location: 'CEO_OFFICE', task_status: 'received', data: { instruction: sc.instruction } } });
+    ev(0.5, { ev: { event_type: 'TASK_RECEIVED', agent_id: 'ATLAS', current_action: `대표 지시 수신: ${sc.title}`, target_location: 'CEO_OFFICE', task_status: 'received', data: { instruction: sc.instruction, task_title: sc.title } } });
     ev(7, { ev: { event_type: 'PLANNING_STARTED', agent_id: 'ATLAS', current_action: '목표 분석 및 업무 계획 수립', target_location: 'DESK_ATLAS', task_status: 'planning' } });
     ev(5, { ev: { event_type: 'TOOL_CALL_STARTED', agent_id: 'ATLAS', current_action: TOOL_LABEL_KO.planner, tool_name: 'planner', target_location: 'DESK_ATLAS', task_status: 'planning' } });
     ev(4, { ev: { event_type: 'TOOL_CALL_FINISHED', agent_id: 'ATLAS', current_action: '계획 수립 완료', tool_name: 'planner', target_location: 'DESK_ATLAS', task_status: 'planning' } });
@@ -186,7 +186,7 @@ export class DemoRunner {
     // assignment walk-around
     for (const st of d.subtasks) {
       ev(st === d.subtasks[0] ? 1.5 : 6, {
-        ev: { event_type: 'TASK_ASSIGNED', agent_id: 'ATLAS', task_id: st.id, current_action: `${st.agent}에게 "${st.title}" 배정`, target_location: AGENTS[st.agent].desk, target_agents: [st.agent], task_status: 'in_progress' },
+        ev: { event_type: 'TASK_ASSIGNED', agent_id: 'ATLAS', task_id: st.id, current_action: `${st.agent}에게 "${st.title}" 배정`, target_location: AGENTS[st.agent].desk, target_agents: [st.agent], task_status: 'in_progress', data: { task_title: st.title } },
       });
     }
 
@@ -216,7 +216,7 @@ export class DemoRunner {
           const owner = d.subtasks.find((x) => x.id === dep)!.agent;
           if (owner !== st.agent) {
             ev(i === 0 && !firstWave ? 3 : 2, {
-              ev: { event_type: 'COLLABORATION_REQUESTED', agent_id: st.agent, task_id: st.id, current_action: `${owner}의 결과물을 받아 협업`, target_location: AGENTS[owner].desk, target_agents: [owner], task_status: 'in_progress', data: { from: owner, dependency: dep } },
+              ev: { event_type: 'COLLABORATION_REQUESTED', agent_id: st.agent, task_id: st.id, current_action: `${owner}의 결과물을 받아 협업`, target_location: AGENTS[owner].desk, target_agents: [owner], task_status: 'in_progress', data: { from: owner, dependency: dep, task_title: d.subtasks.find((x) => x.id === dep)?.title ?? '' } },
             });
           }
         }
@@ -236,7 +236,7 @@ export class DemoRunner {
       });
       wave.forEach((st, i) => {
         ev(i === 0 ? 5 : 2.5, {
-          ev: { event_type: 'SUBTASK_COMPLETED', agent_id: st.agent, task_id: st.id, current_action: `완료: ${st.title}`, target_location: AGENTS[st.agent].desk, task_status: 'completed', tool_name: 'artifact_store' },
+          ev: { event_type: 'SUBTASK_COMPLETED', agent_id: st.agent, task_id: st.id, current_action: `완료: ${st.title}`, target_location: AGENTS[st.agent].desk, task_status: 'completed', tool_name: 'artifact_store', data: { task_title: st.title } },
           artifact: { agent_id: st.agent, title: st.title, content: named(st.output), version: 1 },
           countDone: true,
         });
@@ -254,7 +254,7 @@ export class DemoRunner {
       ev(2, { ev: { event_type: 'REVISION_REQUESTED', agent_id: 'CHECK', task_id: st.id, current_action: `${st.agent}에게 수정 요청: ${st.revision!.issue}`, target_location: AGENTS[st.agent].desk, target_agents: [st.agent], task_status: 'revision', data: { issue: st.revision!.issue } } });
       ev(7, { ev: { event_type: WORK_EVENT[st.agent], agent_id: st.agent, task_id: st.id, current_action: `수정 반영: ${st.title}`, target_location: AGENTS[st.agent].desk, task_status: 'revision' } });
       ev(8, {
-        ev: { event_type: 'SUBTASK_COMPLETED', agent_id: st.agent, task_id: st.id, current_action: `수정 완료: ${st.title} (v2)`, target_location: AGENTS[st.agent].desk, task_status: 'completed', tool_name: 'artifact_store' },
+        ev: { event_type: 'SUBTASK_COMPLETED', agent_id: st.agent, task_id: st.id, current_action: `수정 완료: ${st.title} (v2)`, target_location: AGENTS[st.agent].desk, task_status: 'completed', tool_name: 'artifact_store', data: { task_title: st.title } },
         artifact: { agent_id: st.agent, title: `${st.title} (v2 수정본)`, content: named(st.output + st.revision!.fixed), version: 2 },
       });
     }

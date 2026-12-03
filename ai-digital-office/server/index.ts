@@ -12,12 +12,35 @@ import { addMemory, deleteMemory, listMemory, seedMemory, updateMemory, type Mem
 import { deleteSkill, fromSkillMd, getSkill, listSkills, saveSkill, seedSkills, toSkillMd, type Skill } from './skills';
 import { connectorStatus, executeExternalAction } from './connectors';
 import { PRICES, PRICING_SOURCE_DATE } from './pricing';
+import { auth, authStartupProblem, guard, login, logout, me, userOf } from './auth';
+
+{
+  const problem = authStartupProblem();
+  if (problem) { console.error(`\n  [시작할 수 없습니다] ${problem}\n`); process.exit(1); }
+}
 
 seedMemory();
 seedSkills();
 
 const app = express();
+if (auth.required) {
+  // online mode: behind the host's HTTPS proxy; the pages must not be framed, cached by proxies or indexed
+  app.set('trust proxy', 1);
+  app.use((_req, res, next) => {
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('X-Robots-Tag', 'noindex');
+    next();
+  });
+}
 app.use(express.json({ limit: '1mb' }));
+
+// ───────────────────────────── login (only when ADMIN_PASSWORD is set — see server/auth.ts)
+app.get('/api/auth/me', me);
+app.post('/api/auth/login', login);
+app.post('/api/auth/logout', logout);
+app.use(guard);
 
 // ───────────────────────────── SSE event stream
 const clients = new Set<Response>();
@@ -37,10 +60,14 @@ app.get('/api/stream', (req, res) => {
 const active = new Map<string, LiveRun>();
 const currentLive = () => [...active.values()].find((r) => !r.isFinished) ?? null;
 
-app.get('/api/health', (_req, res) => {
+app.get('/api/health', (req, res) => {
+  const user = userOf(req);
+  // not logged in (online mode): say only that the server is up
+  if (!user) return void res.json({ ok: true, authRequired: true });
   res.json({
     ok: true,
-    liveAvailable: config.hasAnthropicKey,
+    auth: { required: auth.required, user, memberCanLive: auth.memberCanLive },
+    liveAvailable: config.hasAnthropicKey && (user.role === 'admin' || auth.memberCanLive),
     endpointIsMock: endpointIsMock(),
     models: config.models,
     effort: config.effort,
@@ -271,5 +298,6 @@ if (fs.existsSync(dist)) {
 app.listen(config.port, () => {
   console.log(`\n  AI DIGITAL OFFICE server  →  http://localhost:${config.port}`);
   console.log(`  LIVE mode: ${config.hasAnthropicKey ? `available (${endpointIsMock() ? 'MOCK endpoint ' + config.anthropicBaseUrl : 'Anthropic API'})` : 'unavailable (no ANTHROPIC_API_KEY) — DEMO mode works offline'}`);
-  console.log(`  models: heavy=${config.models.heavy}  standard=${config.models.standard}\n`);
+  console.log(`  models: heavy=${config.models.heavy}  standard=${config.models.standard}`);
+  console.log(`  login: ${auth.required ? `required (대표 비밀번호${auth.memberLogin ? ' + 회원 코드' : ', 회원 로그인 꺼짐'}${auth.memberCanLive ? ', 회원 LIVE 허용' : ''})` : 'off — 이 PC 전용 (온라인 공개 시 ADMIN_PASSWORD 필수)'}\n`);
 });

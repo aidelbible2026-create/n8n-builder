@@ -152,7 +152,7 @@ MCP는 AI 앱과 외부 서비스(Notion, Gmail, n8n, Google Drive …)를 표�
 ## 9. 앱 자체 API (다른 프로그램에서 호출할 때)
 
 같은 PC에서 `http://localhost:8787/api/...`로 호출할 수 있습니다. 경로 목록은 ARCHITECTURE.md 3.4절.
-로그인이 없으므로 외부 네트워크에 공개하지 마세요.
+내 PC 모드에는 로그인이 없으므로 그대로 외부 네트워크에 공개하지 마세요. 온라인 공개 모드(`ADMIN_PASSWORD` 설정)에서는 `POST /api/auth/login` 으로 받은 쿠키가 있어야 호출할 수 있습니다(docs/DEPLOY_ONLINE.md).
 
 ```bash
 curl -s http://localhost:8787/api/health
