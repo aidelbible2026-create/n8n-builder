@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useStore } from '../../state/store';
+import { useNames, useStore } from '../../state/store';
 import { api, engine } from '../../state/engine';
 import { SCENARIOS } from '../../../shared/scenarios';
-import { AGENTS } from '../../../shared/agents';
+import { AGENTS, agentLabel, withAgentNames } from '../../../shared/agents';
 import type { AgentId, OfficeEvent } from '../../../shared/types';
 import { fmtDate, fmtKrw, fmtUsd } from '../../ui';
 import { notify } from '../TopBar';
@@ -11,6 +11,7 @@ import { Markdown } from '../markdown';
 
 // ───────────────────────────── 업무 지시
 export function CommandTab() {
+  useNames();
   const live = useStore((s) => s.liveAvailable);
   const online = useStore((s) => s.serverOnline);
   const run = useStore((s) => s.run);
@@ -35,7 +36,7 @@ export function CommandTab() {
 
   return (
     <div className="command">
-      <p className="lead">대표로서 AI 직원들에게 업무를 지시합니다. 지시를 받은 <b>ATLAS 총괄이사</b>이 목표를 정의하고, 업무를 나누고, 필요한 직원에게 배정합니다.</p>
+      <p className="lead">대표로서 AI 직원들에게 업무를 지시합니다. 지시를 받은 <b>{AGENTS.ATLAS.name} 총괄이사</b>가 목표를 정의하고, 업무를 나누고, 필요한 직원에게 배정합니다.</p>
       <div className="scenario-grid">
         {SCENARIOS.map((s) => (
           <button key={s.id} className={`scenario ${scenario === s.id ? 'on' : ''}`} onClick={() => setScenario(s.id)}>
@@ -49,7 +50,7 @@ export function CommandTab() {
           <span className="sc-id">D</span>
           <b>자유 업무 지시</b>
           <small>Free Instruction</small>
-          <ul><li>대표가 직접 입력한 업무</li><li>ATLAS가 필요한 직원만 호출</li></ul>
+          <ul><li>대표가 직접 입력한 업무</li><li>{withAgentNames('ATLAS가 필요한 직원만 호출')}</li></ul>
         </button>
       </div>
       {scenario === 'D' ? (
@@ -94,6 +95,7 @@ function stState(events: OfficeEvent[], id: string) {
 }
 
 export function ProjectsTab() {
+  useNames();
   const run = useStore((s) => s.run);
   const events = useStore((s) => s.events);
   const online = useStore((s) => s.serverOnline);
@@ -117,11 +119,11 @@ export function ProjectsTab() {
               <p><b>목표</b> {run.plan.goal}</p>
               <table className="tbl">
                 <thead><tr><th>ID</th><th>담당</th><th>하위 업무</th><th>선행</th><th>상태</th></tr></thead>
-                <tbody>{run.plan.subtasks.map((s) => <tr key={s.id}><td>{s.id}</td><td style={{ color: AGENTS[s.agent as AgentId]?.appearance.accent }}>{s.agent}</td><td>{s.title}</td><td>{s.depends_on.join(', ') || '-'}</td><td><span className={`st st-${stState(events, s.id)}`}>{stState(events, s.id)}</span></td></tr>)}</tbody>
+                <tbody>{run.plan.subtasks.map((s) => <tr key={s.id}><td>{s.id}</td><td style={{ color: AGENTS[s.agent as AgentId]?.appearance.accent }}>{agentLabel(s.agent)}</td><td>{withAgentNames(s.title)}</td><td>{s.depends_on.join(', ') || '-'}</td><td><span className={`st st-${stState(events, s.id)}`}>{stState(events, s.id)}</span></td></tr>)}</tbody>
               </table>
               <p className="note small">병렬: 선행 업무가 없는 하위 업무는 동시에 진행됩니다. 진행률 = 완료된 하위 업무 수 / 전체.</p>
             </>
-          ) : <p className="note">ATLAS가 계획을 수립하는 중입니다.</p>}
+          ) : <p className="note">{withAgentNames('ATLAS가 계획을 수립하는 중입니다.')}</p>}
         </div>
       )}
       <div className="row-between"><h3>LIVE 실행 기록 (REPLAY 가능)</h3><button onClick={load} disabled={!online}>새로고침</button></div>
@@ -151,6 +153,7 @@ export function ProjectsTab() {
 
 // ───────────────────────────── 회의실
 export function MeetingTab() {
+  useNames();
   const meeting = useStore((s) => s.meeting);
   const run = useStore((s) => s.run);
   const allArtifacts = useStore((s) => s.artifacts);
@@ -162,12 +165,12 @@ export function MeetingTab() {
         <button onClick={() => { useStore.getState().set({ tab: 'monitor' }); setCamera('meeting'); }}>회의실 카메라로 보기</button>
       </div>
       {meeting.agenda && <p><b>안건</b> {meeting.agenda}</p>}
-      {meeting.participants.length > 0 && <p><b>참석</b> {meeting.participants.map((p) => `${p} ${AGENTS[p].titleKo}`).join(' · ')}</p>}
+      {meeting.participants.length > 0 && <p><b>참석</b> {meeting.participants.map((p) => `${AGENTS[p].name} ${AGENTS[p].titleKo}`).join(' · ')}</p>}
       <div className="transcript">
-        {meeting.lines.length === 0 && <p className="note">회의는 ATLAS가 필요하다고 판단할 때만 열립니다(1회 업무당 최대 1회, 발언 길이 제한). {run?.mode === 'live' ? 'LIVE에서는 각 발언이 실제 에이전트 API 응답입니다.' : ''}</p>}
+        {meeting.lines.length === 0 && <p className="note">{withAgentNames('회의는 ATLAS가 필요하다고 판단할 때만 열립니다(1회 업무당 최대 1회, 발언 길이 제한).')} {run?.mode === 'live' ? 'LIVE에서는 각 발언이 실제 에이전트 API 응답입니다.' : ''}</p>}
         {meeting.lines.map((l, i) => (
           <div key={i} className="t-line" style={{ ['--accent' as string]: AGENTS[l.agent as AgentId]?.appearance.accent ?? '#999' }}>
-            <b>{l.agent}</b><p>{l.text}</p>
+            <b>{agentLabel(l.agent)}</b><p>{withAgentNames(l.text)}</p>
           </div>
         ))}
       </div>

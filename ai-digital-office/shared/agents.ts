@@ -1,4 +1,5 @@
 import type { AgentId, LocationId } from './types';
+import { AGENT_IDS } from './types';
 
 export type HairStyle = 'short_side' | 'short_crop' | 'two_block' | 'long_straight' | 'bob' | 'ponytail' | 'low_bun';
 
@@ -76,7 +77,7 @@ export const AGENTS: Record<AgentId, AgentProfile> = {
     voice: { pitch: 1.1, rate: 1.0 },
     appearance: {
       gender: 'female', height: 1.67, build: 0.95, skin: '#ecc7a8', hairStyle: 'long_straight', hairColor: '#15110e',
-      top: '#f3efe6', jacket: null, bottom: '#1c1c1f', skirt: true, shoes: '#1a1410', glasses: false, accent: '#38bdf8', faceWidth: 1.03,
+      top: '#d9d9d6', jacket: null, bottom: '#1c1c1f', skirt: false, shoes: '#1a1410', glasses: false, accent: '#38bdf8', faceWidth: 1.03,
     },
     systemPrompt: `당신은 ATLAS, 총괄이사이다. 대표의 자연어 지시를 분석해 목표를 정의하고(STRUCTURE), 업무 절차와 인간-AI 역할을 설계하며(DESIGN), 필요한 직원에게만 하위 업무를 배정한다.
 직원: LUMI(연구·자료조사), NOAH(문서·행정), CODE(개발·자동화·n8n), PIXEL(콘텐츠·시각자료 기획), CHECK(품질검증).
@@ -212,3 +213,84 @@ export const TOOL_LABEL_KO: Record<string, string> = {
   image_prompt: '이미지 프롬프트 작성',
   claude: 'Claude API',
 };
+
+// ───────────────────────── display names (the CEO can rename an AI employee at any time)
+// The ID (ATLAS, LUMI, …) is the permanent system key used by events, plans, memory and the database.
+// `AGENTS[id].name` is only what people see. Renaming never changes an ID.
+
+export const DEFAULT_AGENT_NAMES: Record<AgentId, string> = Object.fromEntries(AGENT_IDS.map((id) => [id, AGENTS[id].name])) as Record<AgentId, string>;
+export const AGENT_NAME_MAX = 12;
+
+/** Trim and strip anything that could break a label, a prompt or markup. Returns '' when nothing usable is left. */
+export function cleanAgentName(raw: unknown): string {
+  return [...String(raw ?? '').replace(/[\u0000-\u001f\u007f<>"'`{}[\]\\|]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, AGENT_NAME_MAX).join('').trim();
+}
+
+/** Why a name cannot be used, or null when it is fine. An empty name means "back to the default". */
+export function agentNameProblem(id: AgentId, raw: unknown): string | null {
+  const name = cleanAgentName(raw);
+  if (!name) return null;
+  if (name === CEO_PROFILE.name) return '대표와 같은 이름은 쓸 수 없습니다.';
+  for (const other of AGENT_IDS) {
+    if (other === id) continue;
+    if (name.toUpperCase() === other) return `"${other}"는 다른 직원의 시스템 ID라서 이름으로 쓸 수 없습니다.`;
+    if (name === AGENTS[other].name) return `이미 ${AGENTS[other].titleKo}이(가) 쓰고 있는 이름입니다.`;
+  }
+  return null;
+}
+
+/** Set the display name (empty → default). Returns the name now in effect. Callers validate with agentNameProblem first. */
+export function setAgentName(id: AgentId, raw: unknown): string {
+  AGENTS[id].name = cleanAgentName(raw) || DEFAULT_AGENT_NAMES[id];
+  return AGENTS[id].name;
+}
+
+export function agentNames(): Record<AgentId, string> {
+  return Object.fromEntries(AGENT_IDS.map((id) => [id, AGENTS[id].name])) as Record<AgentId, string>;
+}
+
+/** Apply a saved name table (unknown IDs and unusable names are ignored). */
+export function applyAgentNames(saved: unknown) {
+  if (!saved || typeof saved !== 'object') return;
+  for (const id of AGENT_IDS) setAgentName(id, DEFAULT_AGENT_NAMES[id]);
+  for (const id of AGENT_IDS) {
+    const v = (saved as Record<string, unknown>)[id];
+    if (typeof v === 'string' && !agentNameProblem(id, v)) setAgentName(id, v);
+  }
+}
+
+/** Display name for an event's agent_id (also accepts CEO / SYSTEM / unknown values). */
+export function agentLabel(id: string | null | undefined): string {
+  if (!id) return '';
+  if (id === 'CEO') return '대표';
+  if (id === 'SYSTEM') return '시스템';
+  return (AGENTS as Record<string, AgentProfile | undefined>)[id]?.name ?? id;
+}
+
+const hasBatchim = (ch: string) => { const c = ch.charCodeAt(0); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 !== 0; };
+const JOSA: Record<string, [string, string]> = { 가: ['이', '가'], 이: ['이', '가'], 는: ['은', '는'], 은: ['은', '는'], 를: ['을', '를'], 을: ['을', '를'], 와: ['과', '와'], 과: ['과', '와'] };
+const ID_IN_TEXT = new RegExp(`(?<![A-Za-z0-9_-])(${AGENT_IDS.join('|')})(?![A-Za-z0-9_-])([가이는은를을와과](?![가-힣]))?`, 'g');
+
+/**
+ * Show a recorded sentence with the current display names: "LUMI에게 배정" → "서연에게 배정".
+ * Display only — stored events and documents keep the system IDs. Korean particles after a Hangul name are corrected.
+ */
+export function withAgentNames(text: string): string {
+  if (!text || AGENT_IDS.every((id) => AGENTS[id].name === id)) return text;
+  return text.replace(ID_IN_TEXT, (_m, id: AgentId, josa?: string) => {
+    const name = AGENTS[id].name;
+    if (!josa) return name;
+    const last = name[name.length - 1];
+    const c = last.charCodeAt(0);
+    if (c < 0xac00 || c > 0xd7a3) return name + josa;
+    return name + JOSA[josa][hasBatchim(last) ? 0 : 1];
+  });
+}
+
+/** System prompt for an agent, including the names the CEO chose (IDs stay the machine-readable keys). */
+export function systemPromptFor(id: AgentId): string {
+  const renamed = AGENT_IDS.filter((x) => AGENTS[x].name !== x);
+  if (!renamed.length) return AGENTS[id].systemPrompt;
+  return `${AGENTS[id].systemPrompt}\n\n[직원 호칭] 대표가 직원의 이름을 다음과 같이 정했다: ${renamed.map((x) => `${x} = "${AGENTS[x].name}"(${AGENTS[x].titleKo})`).join(', ')}.` +
+    `${AGENTS[id].name !== id ? ` 당신의 이름은 "${AGENTS[id].name}"이다.` : ''} 사람이 읽는 문장에서는 이 이름을 쓴다. 단, JSON의 agent 필드 등 시스템 식별자에는 반드시 원래 ID(${AGENT_IDS.join(', ')})를 그대로 쓴다.`;
+}

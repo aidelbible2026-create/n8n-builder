@@ -3,10 +3,10 @@ import path from 'node:path';
 import express, { type Request, type Response } from 'express';
 import type { AgentId, OfficeEvent } from '../shared/types';
 import { AGENT_IDS } from '../shared/types';
-import { AGENTS } from '../shared/agents';
+import { AGENTS, agentNameProblem, agentNames, applyAgentNames, cleanAgentName, setAgentName } from '../shared/agents';
 import { SCENARIOS } from '../shared/scenarios';
 import { config, endpointIsMock } from './config';
-import { audit, db, nowIso, readArtifact } from './db';
+import { audit, db, getSetting, nowIso, readArtifact, setSetting } from './db';
 import { LiveRun } from './engine';
 import { addMemory, deleteMemory, listMemory, seedMemory, updateMemory, type MemScope } from './memory';
 import { deleteSkill, fromSkillMd, getSkill, listSkills, saveSkill, seedSkills, toSkillMd, type Skill } from './skills';
@@ -48,7 +48,25 @@ app.get('/api/health', (_req, res) => {
     limits: { maxSubtasks: config.maxSubtasks, maxParallel: config.maxParallel, maxMeetingsPerRun: config.maxMeetingsPerRun, maxRevisionsPerRun: config.maxRevisionsPerRun, maxTokens: config.maxTokens },
     webSearch: config.enableWebSearch,
     activeRun: currentLive()?.id ?? null,
+    agentNames: agentNames(),
   });
+});
+
+// ───────────────────────── AI employee display names (IDs never change)
+try { applyAgentNames(JSON.parse(getSetting('agent_names') ?? '{}')); } catch { /* unreadable setting → default names */ }
+
+app.get('/api/agent-names', (_req, res) => res.json({ names: agentNames() }));
+
+app.put('/api/agents/:id/name', (req, res) => {
+  const id = String(req.params.id).toUpperCase() as AgentId;
+  if (!AGENT_IDS.includes(id)) return res.status(404).json({ error: '없는 직원입니다.' });
+  const problem = agentNameProblem(id, req.body?.name);
+  if (problem) return res.status(400).json({ error: problem });
+  const before = AGENTS[id].name;
+  const name = setAgentName(id, req.body?.name);
+  setSetting('agent_names', JSON.stringify(agentNames()));
+  if (name !== before) audit('CEO', 'agent.rename', id, `${before} → ${name}`);
+  res.json({ id, name, requested: cleanAgentName(req.body?.name), names: agentNames() });
 });
 
 app.get('/api/agents', (_req, res) => {

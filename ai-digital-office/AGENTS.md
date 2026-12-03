@@ -94,3 +94,11 @@
 
 `shared/agents.ts`에서 `systemPrompt`, `tools`, `modelTier`, `appearance`(키·체형·머리·복장 색)를 고친 뒤 서버를 다시 시작합니다.
 직원을 추가하려면 `AgentId`(shared/types.ts), 책상 좌표(`src/office3d/layout.ts`의 `DESKS`), 계획 스키마의 담당자 목록(`server/engine.ts`)도 함께 고쳐야 합니다.
+
+### 이름만 바꾸려면 (코드 수정 불필요)
+
+화면 상단 **직원 관리** 탭 → 직원 카드의 *이름* 칸 → **이름 저장**. 언제든(업무 중에도) 바꿀 수 있고 서버를 다시 시작할 필요가 없습니다.
+
+- 바뀌는 것은 **표시 이름**뿐입니다. 시스템 ID(ATLAS·LUMI·NOAH·CODE·PIXEL·CHECK)는 이벤트·계획·메모리·파일명의 열쇠라서 그대로입니다.
+- LIVE 모드에서는 시스템 프롬프트 끝에 `[직원 호칭]` 안내가 자동으로 붙어, AI가 문장에서는 새 이름을 쓰고 JSON의 `agent` 값에는 원래 ID를 쓰도록 합니다.
+- API: `GET /api/agent-names`, `PUT /api/agents/:id/name` (본문 `{ "name": "새 이름" }`, 빈 값이면 기본 이름). 변경은 감사 로그에 `agent.rename`으로 남습니다.

@@ -5,15 +5,16 @@
 | 파일 | 인물 | 원본 (Microsoft Rocketbox, MIT) |
 |---|---|---|
 | `CEO.glb` | 대표이사 양일동 (남) | Business_Male_02 + 얼굴·의상 보정(회색 체크 정장) |
-| `ATLAS.glb` | 총괄이사 (여) | Female_Adult_15 + 얼굴·머리색·의상 보정 |
-| `LUMI.glb` | 연구팀장 (여) | Female_Adult_08 + 얼굴·의상 보정 |
-| `PIXEL.glb` | 콘텐츠팀장 (여) | Female_Adult_05 + 얼굴·머리색·의상 보정 |
+| `ATLAS.glb` | 총괄이사 (여) | Female_Adult_11 (동아시아인 얼굴형 원본 그대로) + 의상 보정(실버 니트 원피스·검정 벨트·검정 부츠) |
+| `LUMI.glb` | 연구팀장 (여) | Female_Adult_08 + 얼굴·의상 보정(네이비 상의·아이보리 바지) |
+| `PIXEL.glb` | 콘텐츠팀장 (여) | Female_Adult_05 + 얼굴·머리색·의상 보정(흰 재킷·차콜 셔츠·검정 바지) |
 | `NOAH.glb` | 행정팀장 (남) | Male_Adult_07 + 얼굴·의상 보정(검정 재킷·검정 상의) |
 | `CODE.glb` | 기술팀장 (남) | Male_Adult_06 + 얼굴·머리색·의상 보정 |
 | `CHECK.glb` | 품질관리팀장 (남) | Business_Male_03 + 얼굴·머리색·의상 보정(검정 정장·민트 셔츠) |
 
 외모(머리 모양·옷·분위기)는 대표가 준 참고 사진의 **스타일만** 따랐습니다. 실제 인물의 얼굴은 복제하지 않았습니다.
 
+- 파일 이름(ATLAS.glb 등)은 **시스템 ID**입니다. 화면의 직원 이름은 *직원 관리* 탭에서 언제든 바꿀 수 있지만 파일 이름은 그대로 둡니다.
 - 파일이 없거나 읽지 못한 인물은 코드로 만든 **임시 3D 모델(PROXY)** 로 표시되고 화면에 그렇게 표기됩니다.
 - 다시 만들기: `tools/characters/build.sh <Microsoft-Rocketbox 저장소 경로>` (배역은 `tools/characters/cast.json`에서 변경).
 - 품질 한계: 사진 텍스처 기반의 실사형(게임 품질)이며 초실사·한국인 스캔 모델은 아닙니다. 자세한 고지는 `ASSET_LICENSES.md`.

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useStore } from '../state/store';
+import { useNames, useStore } from '../state/store';
 import { api, engine } from '../state/engine';
 import { AGENT_IDS, STATUS_LABEL_KO, type AgentId, type OfficeEvent } from '../../shared/types';
-import { AGENTS, TOOL_LABEL_KO } from '../../shared/agents';
+import { AGENTS, TOOL_LABEL_KO, withAgentNames } from '../../shared/agents';
 import { STATUS_COLOR } from '../office3d/world';
 import { EVENT_LABEL_KO, elapsed, fmtNum, fmtTime, fmtUsd } from '../ui';
 import { selectAgent, setCamera } from './OfficeView';
@@ -19,6 +19,7 @@ function useTick(ms = 1000) {
 }
 
 function AgentList() {
+  useNames();
   const agents = useStore((s) => s.agents);
   useTick();
   return (
@@ -35,12 +36,12 @@ function AgentList() {
               <span className="ac-title">{P.titleKo}</span>
               <span className="ac-status" style={{ background: STATUS_COLOR[a.status] }}>{STATUS_LABEL_KO[a.status]}</span>
             </div>
-            <div className="ac-task">{a.task || '진행 중인 업무 없음'}</div>
+            <div className="ac-task">{withAgentNames(a.task) || '진행 중인 업무 없음'}</div>
             <div className="ac-meta">
               <span>📍 {a.location}</span>
               {a.tool && <span>🔧 {a.tool}</span>}
               {a.taskStartedAt && a.status !== 'idle' && a.status !== 'done' && <span>⏱ {elapsed(a.taskStartedAt)}</span>}
-              {a.collaborators.length > 0 && <span>🤝 {a.collaborators.join(', ')}</span>}
+              {a.collaborators.length > 0 && <span>🤝 {a.collaborators.map((c) => AGENTS[c]?.name ?? c).join(', ')}</span>}
             </div>
           </button>
         );
@@ -62,6 +63,7 @@ function subtaskState(events: OfficeEvent[], id: string) {
 }
 
 function Inspector({ id }: { id: AgentId }) {
+  useNames();
   const a = useStore((s) => s.agents[id]);
   const run = useStore((s) => s.run);
   const events = useStore((s) => s.events);
@@ -97,7 +99,7 @@ function Inspector({ id }: { id: AgentId }) {
       <div className="insp-id">
         <span className="ac-avatar big">{P.name[0]}</span>
         <div>
-          <div className="insp-name">{P.name} <span>{P.titleKo}</span></div>
+          <div className="insp-name">{P.name} <span>{P.titleKo}{P.name !== id ? ` · ID ${id}` : ''}</span></div>
           <div className="insp-en">{P.titleEn} · {P.gender === 'male' ? '남성' : '여성'} · 모델 등급 {P.modelTier === 'heavy' ? '고성능' : '표준'}</div>
         </div>
         <span className="ac-status" style={{ background: STATUS_COLOR[a.status] }}>{STATUS_LABEL_KO[a.status]}</span>
@@ -105,11 +107,11 @@ function Inspector({ id }: { id: AgentId }) {
 
       <section>
         <h4>현재 업무</h4>
-        <div className="kv"><b>업무</b><span>{a.task || '없음'}</span></div>
+        <div className="kv"><b>업무</b><span>{withAgentNames(a.task) || '없음'}</span></div>
         <div className="kv"><b>위치</b><span>{a.location}</span></div>
         <div className="kv"><b>도구</b><span>{a.tool ?? '사용 중인 도구 없음'}</span></div>
         <div className="kv"><b>경과</b><span>{a.taskStartedAt ? elapsed(a.taskStartedAt) : '-'}</span></div>
-        <div className="kv"><b>협업</b><span>{a.collaborators.join(', ') || '-'}</span></div>
+        <div className="kv"><b>협업</b><span>{a.collaborators.map((c) => AGENTS[c]?.name ?? c).join(', ') || '-'}</span></div>
         <div className="kv"><b>사용량</b><span>{a.tokensIn || a.tokensOut ? `입력 ${fmtNum(a.tokensIn)} · 출력 ${fmtNum(a.tokensOut)} 토큰 · ${fmtUsd(a.cost)}${a.model ? ` · ${a.model}` : ''}` : run?.mode === 'demo' ? 'DEMO — API 미사용(0원)' : '아직 없음'}</span></div>
       </section>
 
@@ -124,7 +126,7 @@ function Inspector({ id }: { id: AgentId }) {
                 {isLive && st === '대기' && (
                   <select disabled={busy} defaultValue="" onChange={(e) => e.target.value && reassign(s.id, e.target.value)} title="시작 전 하위 업무를 다른 직원에게 재배정">
                     <option value="">재배정…</option>
-                    {AGENT_IDS.filter((x) => x !== id && x !== 'ATLAS').map((x) => <option key={x} value={x}>{x}</option>)}
+                    {AGENT_IDS.filter((x) => x !== id && x !== 'ATLAS').map((x) => <option key={x} value={x}>{AGENTS[x].name}</option>)}
                   </select>
                 )}
               </div>
@@ -160,13 +162,13 @@ function Inspector({ id }: { id: AgentId }) {
       <section>
         <h4>도구 호출 기록</h4>
         {toolCalls.length === 0 && <p className="note">없음</p>}
-        {toolCalls.map((e) => <div key={e.event_id} className="log-line"><time>{fmtTime(e.timestamp)}</time> {e.event_type === 'TOOL_CALL_STARTED' ? '▶' : '■'} {TOOL_LABEL_KO[e.tool_name ?? ''] ?? e.tool_name} — {e.current_action}{e.token_usage ? ` (${fmtNum(e.token_usage.input_tokens + e.token_usage.output_tokens)} tok, ${fmtUsd(e.cost ?? 0)})` : ''}</div>)}
+        {toolCalls.map((e) => <div key={e.event_id} className="log-line"><time>{fmtTime(e.timestamp)}</time> {e.event_type === 'TOOL_CALL_STARTED' ? '▶' : '■'} {TOOL_LABEL_KO[e.tool_name ?? ''] ?? e.tool_name} — {withAgentNames(e.current_action)}{e.token_usage ? ` (${fmtNum(e.token_usage.input_tokens + e.token_usage.output_tokens)} tok, ${fmtUsd(e.cost ?? 0)})` : ''}</div>)}
       </section>
 
       <section>
         <h4>관찰 가능한 업무 기록</h4>
         <p className="note small">AI의 내부 추론은 표시하지 않습니다. 계획·이벤트·도구 호출·결과물만 표시합니다.</p>
-        {mine.map((e) => <div key={e.event_id} className="log-line"><time>{fmtTime(e.timestamp)}</time> <b>{EVENT_LABEL_KO[e.event_type]}</b> {e.current_action}{e.error_message ? <em className="err"> · {e.error_message}</em> : null}</div>)}
+        {mine.map((e) => <div key={e.event_id} className="log-line"><time>{fmtTime(e.timestamp)}</time> <b>{EVENT_LABEL_KO[e.event_type]}</b> {withAgentNames(e.current_action)}{e.error_message ? <em className="err"> · {e.error_message}</em> : null}</div>)}
       </section>
 
       <section>

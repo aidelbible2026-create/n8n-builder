@@ -5,9 +5,11 @@ import { CONCEPTS, SDAIL, HOMO_ARCHITECTUS } from '../../../shared/education';
 import { SCENARIOS } from '../../../shared/scenarios';
 import { getWorld, setCamera } from '../OfficeView';
 import { notify } from '../TopBar';
+import { withAgentNames } from '../../../shared/agents';
 
 // ───────────────────────────── 강의 시연
 export function LectureTab() {
+  useStore((s) => s.names);
   const live = useStore((s) => s.liveAvailable);
   const startDemo = (id: string) => { engine.startDemo(id); useStore.getState().set({ tab: 'monitor', eduMode: true }); setCamera('cinematic'); };
   return (
@@ -23,10 +25,10 @@ export function LectureTab() {
         <p className="note small">{live ? 'LIVE 시연은 업무 지시 탭에서 LIVE를 선택하세요. (실제 API 비용 발생)' : 'API 키가 없으므로 DEMO로 시연합니다. 화면 상단에 DEMO 표시가 항상 보입니다.'}</p>
         <h3>3. 진행 중 설명 포인트</h3>
         <ol>
-          <li><b>ATLAS가 대표실로 와서 지시를 받는 장면</b> — 챗봇과 달리 에이전트는 목표를 받아 스스로 계획을 세웁니다.</li>
-          <li><b>업무 배정 장면</b> — ATLAS가 각 직원 자리로 걸어가 업무를 전달합니다 (역할 분담·병렬 처리).</li>
+          <li><b>{withAgentNames('ATLAS가 대표실로 와서 지시를 받는 장면')}</b> — 챗봇과 달리 에이전트는 목표를 받아 스스로 계획을 세웁니다.</li>
+          <li><b>업무 배정 장면</b> — {withAgentNames('ATLAS가 각 직원 자리로 걸어가 업무를 전달합니다 (역할 분담·병렬 처리).')}</li>
           <li><b>회의 장면</b> — 회의실 디스플레이에 실제 발언과 결정 사항이 표시됩니다.</li>
-          <li><b>CHECK의 검증·수정 요청</b> — AI 결과물도 검증이 필요합니다 (Reflection).</li>
+          <li><b>{withAgentNames('CHECK의 검증·수정 요청')}</b> — AI 결과물도 검증이 필요합니다 (Reflection).</li>
           <li><b>대표 승인</b> — 최종 결정은 사람이 합니다 (Human-in-the-loop).</li>
         </ol>
         <h3>4. 아웃트로</h3>

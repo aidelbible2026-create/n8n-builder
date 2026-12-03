@@ -1,6 +1,9 @@
 import type { AgentId, EventType, LocationId, OfficeEvent, TaskStatus } from './types';
-import { AGENTS, TOOL_LABEL_KO } from './agents';
+import { AGENTS, TOOL_LABEL_KO, withAgentNames } from './agents';
 import { type Scenario, withDemoBanner } from './scenarios';
+
+/** New DEMO documents use the names the CEO has given the employees (documents already made are never rewritten). */
+const named = (text: string) => withDemoBanner(withAgentNames(text));
 
 /**
  * DEMO MODE runner — a clearly labelled, pre-scripted simulation that runs
@@ -197,7 +200,7 @@ export class DemoRunner {
       }
       ev(4, {
         ev: { event_type: 'MEETING_ENDED', agent_id: 'ATLAS', current_action: '회의 종료 · 회의록 작성', target_location: 'MEETING_ROOM', target_agents: m.participants, task_status: 'in_progress', data: { decisions: m.decisions } },
-        artifact: { agent_id: 'ATLAS', title: `회의록: ${m.agenda}`, content: withDemoBanner(`# 회의록\n\n## 안건\n${m.agenda}\n\n## 발언\n${m.lines.map((l) => `- **${l.agent}**: ${l.text}`).join('\n')}\n\n## 합의 사항\n${m.decisions.map((x) => `- ${x}`).join('\n')}`), version: 1 },
+        artifact: { agent_id: 'ATLAS', title: `회의록: ${m.agenda}`, content: named(`# 회의록\n\n## 안건\n${m.agenda}\n\n## 발언\n${m.lines.map((l) => `- **${l.agent}**: ${l.text}`).join('\n')}\n\n## 합의 사항\n${m.decisions.map((x) => `- ${x}`).join('\n')}`), version: 1 },
       });
     }
 
@@ -234,7 +237,7 @@ export class DemoRunner {
       wave.forEach((st, i) => {
         ev(i === 0 ? 5 : 2.5, {
           ev: { event_type: 'SUBTASK_COMPLETED', agent_id: st.agent, task_id: st.id, current_action: `완료: ${st.title}`, target_location: AGENTS[st.agent].desk, task_status: 'completed', tool_name: 'artifact_store' },
-          artifact: { agent_id: st.agent, title: st.title, content: withDemoBanner(st.output), version: 1 },
+          artifact: { agent_id: st.agent, title: st.title, content: named(st.output), version: 1 },
           countDone: true,
         });
         doneSet.add(st.id);
@@ -252,19 +255,19 @@ export class DemoRunner {
       ev(7, { ev: { event_type: WORK_EVENT[st.agent], agent_id: st.agent, task_id: st.id, current_action: `수정 반영: ${st.title}`, target_location: AGENTS[st.agent].desk, task_status: 'revision' } });
       ev(8, {
         ev: { event_type: 'SUBTASK_COMPLETED', agent_id: st.agent, task_id: st.id, current_action: `수정 완료: ${st.title} (v2)`, target_location: AGENTS[st.agent].desk, task_status: 'completed', tool_name: 'artifact_store' },
-        artifact: { agent_id: st.agent, title: `${st.title} (v2 수정본)`, content: withDemoBanner(st.output + st.revision!.fixed), version: 2 },
+        artifact: { agent_id: st.agent, title: `${st.title} (v2 수정본)`, content: named(st.output + st.revision!.fixed), version: 2 },
       });
     }
     ev(3, {
       ev: { event_type: 'REVIEW_COMPLETED', agent_id: 'CHECK', current_action: '품질 검증 보고서 작성 완료', target_location: 'DESK_CHECK', task_status: 'completed', tool_name: 'artifact_store' },
-      artifact: { agent_id: 'CHECK', title: '품질 검증 보고서', content: withDemoBanner(d.review), version: 1 },
+      artifact: { agent_id: 'CHECK', title: '품질 검증 보고서', content: named(d.review), version: 1 },
     });
 
     // integration & approval
     ev(3, { ev: { event_type: 'INTEGRATION_STARTED', agent_id: 'ATLAS', current_action: '결과물 통합 및 최종 보고서 작성', target_location: 'DESK_ATLAS', task_status: 'in_progress' } });
     ev(7, {
       ev: { event_type: 'APPROVAL_REQUIRED', agent_id: 'ATLAS', current_action: '대표실에서 최종 승인 요청', target_location: 'CEO_OFFICE', task_status: 'awaiting_approval', data: { title: '최종 보고서 승인', kind: 'final_report' } },
-      artifact: { agent_id: 'ATLAS', title: `최종 보고서: ${sc.title}`, content: withDemoBanner(d.final), version: 1 },
+      artifact: { agent_id: 'ATLAS', title: `최종 보고서: ${sc.title}`, content: named(d.final), version: 1 },
     });
     S.push({ kind: 'approval', wait: 0 });
   }

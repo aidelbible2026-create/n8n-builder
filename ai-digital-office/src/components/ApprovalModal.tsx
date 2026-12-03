@@ -3,11 +3,13 @@ import { useStore } from '../state/store';
 import { api, engine } from '../state/engine';
 import { Markdown } from './markdown';
 import { notify } from './TopBar';
+import { withAgentNames } from '../../shared/agents';
 
 const KIND_KO = { final_report: '최종 결과물 승인', budget: '예산 초과 승인', external_action: '외부 작업 실행 승인' } as const;
 
 export function ApprovalModal() {
   const run = useStore((s) => s.run);
+  useStore((s) => s.names);
   const mock = useStore((s) => s.endpointIsMock);
   const approvals = useStore((s) => s.approvals);
   const events = useStore((s) => s.events);
@@ -34,7 +36,7 @@ export function ApprovalModal() {
     return <button className="approval-pill" onClick={() => setMin(null)}>🛎 대표 승인 대기 — {pending.title} (열기)</button>;
   }
   const decide = async (approved: boolean) => {
-    if (!approved && !comment.trim()) { notify('수정 요청 사유를 입력하세요. ATLAS가 이를 반영합니다.'); return; }
+    if (!approved && !comment.trim()) { notify(withAgentNames('수정 요청 사유를 입력하세요. ATLAS가 이를 반영합니다.')); return; }
     setBusy(true);
     try {
       await engine.approve(pending.id, approved, comment.trim());
@@ -57,7 +59,7 @@ export function ApprovalModal() {
           {content ? <Markdown text={content} /> : <p className="note">{ref ? '결과물을 불러오는 중…' : '첨부 결과물 없음 — 위 설명을 확인하세요.'}</p>}
         </div>
         <div className="modal-foot">
-          <textarea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="수정 요청 사유 또는 승인 메모 (반려 시 필수 — ATLAS가 1회 재통합)" />
+          <textarea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={withAgentNames('수정 요청 사유 또는 승인 메모 (반려 시 필수 — ATLAS가 1회 재통합)')} />
           <div className="btn-row">
             <button className="danger" disabled={busy} onClick={() => decide(false)}>수정 요청 / 반려</button>
             <button className="primary" disabled={busy} onClick={() => decide(true)}>승인</button>

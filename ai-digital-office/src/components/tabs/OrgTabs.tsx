@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useStore } from '../../state/store';
+import { useNames, useStore } from '../../state/store';
+import { renameAgent } from '../../state/names';
 import { api } from '../../state/engine';
 import { AGENT_IDS, STATUS_LABEL_KO, type AgentId } from '../../../shared/types';
-import { AGENTS, TOOL_LABEL_KO } from '../../../shared/agents';
+import { AGENTS, AGENT_NAME_MAX, DEFAULT_AGENT_NAMES, TOOL_LABEL_KO, agentLabel } from '../../../shared/agents';
 import { fmtDate, fmtNum, fmtUsd } from '../../ui';
 import { notify } from '../TopBar';
 import { selectAgent } from '../OfficeView';
@@ -12,12 +13,17 @@ interface AgentInfo { id: AgentId; model: string; systemPrompt: string }
 
 export function StaffTab() {
   const agents = useStore((s) => s.agents);
+  useNames();
   const kinds = useStore((s) => s.modelKinds);
   const [info, setInfo] = useState<AgentInfo[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => { api<AgentInfo[]>('/api/agents').then(setInfo).catch(() => {}); }, []);
   return (
     <div className="staff-grid">
+      <div className="card staff-help">
+        <b>직원 이름 바꾸기</b>
+        <p className="muted small">각 직원 카드의 <b>이름</b> 칸에 새 이름을 쓰고 <b>이름 저장</b>(또는 Enter)을 누르면 3D 이름표·책상 명패·모니터·업무 로그·회의록 화면까지 바로 바뀝니다. 업무가 진행 중이어도 바꿀 수 있고, <b>기본 이름으로</b>를 누르면 처음 이름으로 돌아갑니다. 시스템 ID(ATLAS 등)는 기록을 잇는 열쇠라서 바뀌지 않으며, 이미 만들어진 문서 본문은 고치지 않습니다(새로 만드는 문서부터 새 이름 사용).</p>
+      </div>
       {AGENT_IDS.map((id) => {
         const P = AGENTS[id], a = agents[id], i = info.find((x) => x.id === id);
         return (
@@ -26,6 +32,7 @@ export function StaffTab() {
               <div><b className="staff-name">{P.name}</b> {P.titleKo} <small className="muted">{P.titleEn}</small></div>
               <span className="chip">{STATUS_LABEL_KO[a.status]}</span>
             </div>
+            <NameEditor id={id} />
             <div className="muted small">{P.gender === 'male' ? '남성' : '여성'} · 3D 모델: {kinds[id] === 'glb' ? '실사형 GLB' : '임시 3D 모델(PROXY)'} · 모델 {i?.model ?? (P.modelTier === 'heavy' ? '고성능 등급' : '표준 등급')}</div>
             <h4>담당 업무</h4>
             <ul className="duties">{P.duties.map((d) => <li key={d}>{d}</li>)}</ul>
@@ -50,7 +57,36 @@ export function StaffTab() {
 interface Mem { id: string; scope: string; agent_id: string | null; project_id: string | null; kind: string; content: string; updated_at: string; source: string }
 const SCOPE_KO: Record<string, string> = { company: '회사 공통', agent: '직원 전문', ceo_pref: '대표 선호', project: '프로젝트' };
 
+/** Rename box on each employee card. The CEO can use it at any time, also while a run is in progress. */
+function NameEditor({ id }: { id: AgentId }) {
+  const current = useStore((s) => s.names[id]);
+  const [draft, setDraft] = useState(current);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setDraft(current); }, [current]);
+  const save = async (value: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await renameAgent(id, value);
+      setDraft(r.name);
+      notify(`${AGENTS[id].titleKo} 이름: ${r.name}${r.savedOn === 'browser' ? ' — 서버에 연결되지 않아 이 브라우저에만 저장했습니다(서버가 켜지면 자동 반영)' : ' — 저장 완료'}`);
+    } catch (e) { notify((e as Error).message); }
+    setBusy(false);
+  };
+  const changed = draft.trim() !== current;
+  return (
+    <form className="name-editor" onSubmit={(e) => { e.preventDefault(); if (changed) save(draft); }}>
+      <label htmlFor={`name-${id}`}>이름</label>
+      <input id={`name-${id}`} value={draft} maxLength={AGENT_NAME_MAX} placeholder={DEFAULT_AGENT_NAMES[id]} onChange={(e) => setDraft(e.target.value)} aria-label={`${AGENTS[id].titleKo} 이름`} />
+      <button type="submit" className="primary" disabled={busy || !changed}>이름 저장</button>
+      <button type="button" disabled={busy || current === DEFAULT_AGENT_NAMES[id]} onClick={() => save('')}>기본 이름으로</button>
+      <small className="muted">ID {id} · 최대 {AGENT_NAME_MAX}자</small>
+    </form>
+  );
+}
+
 export function KnowledgeTab() {
+  useNames();
   const online = useStore((s) => s.serverOnline);
   const [rows, setRows] = useState<Mem[]>([]);
   const [scope, setScope] = useState('');
@@ -74,7 +110,7 @@ export function KnowledgeTab() {
       </div>
       <div className="card add-mem">
         <select value={n.scope} onChange={(e) => setN({ ...n, scope: e.target.value })}>{Object.entries(SCOPE_KO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-        {n.scope === 'agent' && <select value={n.agent_id} onChange={(e) => setN({ ...n, agent_id: e.target.value })}>{AGENT_IDS.map((a) => <option key={a} value={a}>{a}</option>)}</select>}
+        {n.scope === 'agent' && <select value={n.agent_id} onChange={(e) => setN({ ...n, agent_id: e.target.value })}>{AGENT_IDS.map((a) => <option key={a} value={a}>{AGENTS[a].name}</option>)}</select>}
         <input value={n.content} onChange={(e) => setN({ ...n, content: e.target.value })} placeholder="새 메모리 (예: 대표는 결론을 먼저 제시하는 보고서를 선호한다)" />
         <button className="primary" onClick={add}>추가</button>
       </div>
@@ -82,7 +118,7 @@ export function KnowledgeTab() {
         <thead><tr><th>범위</th><th>내용</th><th>출처</th><th>수정</th><th></th></tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={r.id}>
-            <td>{SCOPE_KO[r.scope]}{r.agent_id ? ` · ${r.agent_id}` : ''}</td>
+            <td>{SCOPE_KO[r.scope]}{r.agent_id ? ` · ${agentLabel(r.agent_id)}` : ''}</td>
             <td>{edit[r.id] !== undefined ? <textarea rows={2} value={edit[r.id]} onChange={(e) => setEdit({ ...edit, [r.id]: e.target.value })} /> : r.content}</td>
             <td className="small">{r.source}<br />{fmtDate(r.updated_at)}</td>
             <td className="btn-cell">

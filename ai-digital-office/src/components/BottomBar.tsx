@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStore } from '../state/store';
+import { useNames, useStore } from '../state/store';
 import { api } from '../state/engine';
 import { AGENT_IDS } from '../../shared/types';
-import { AGENTS } from '../../shared/agents';
+import { AGENTS, agentLabel, withAgentNames } from '../../shared/agents';
 import { DESKS, FLOOR, FURNITURE, ROOMS, WALLS } from '../office3d/layout';
 import { STATUS_COLOR } from '../office3d/world';
 import { EVENT_LABEL_KO, fmtKrw, fmtNum, fmtTime, fmtUsd } from '../ui';
@@ -66,7 +66,7 @@ function MiniMap() {
         g.strokeStyle = '#fff'; g.lineWidth = 1.5;
         g.beginPath(); g.moveTo(x, z); g.lineTo(x + Math.sin(p.yaw) * s * 0.7, z + Math.cos(p.yaw) * s * 0.7); g.stroke();
         g.fillStyle = '#f8fafc'; g.font = `700 ${Math.max(9, s * 0.55)}px sans-serif`; g.textAlign = 'center';
-        g.fillText(id, x, z - Math.max(6, s * 0.55));
+        g.fillText(AGENTS[id].name, x, z - Math.max(6, s * 0.55));
       }
       // camera position marker
       const cam = w.camera.position;
@@ -98,6 +98,7 @@ function MiniMap() {
 
 function EventLog() {
   const events = useStore((s) => s.events);
+  useNames();
   const [filter, setFilter] = useState<'all' | 'work' | 'tool' | 'msg'>('all');
   const box = useRef<HTMLDivElement>(null);
   const list = events.filter((e) => filter === 'all' || (filter === 'tool' ? e.event_type.startsWith('TOOL_') : filter === 'msg' ? e.event_type === 'AGENT_MESSAGE' : !e.event_type.startsWith('TOOL_') && e.event_type !== 'AGENT_MESSAGE')).slice(-120);
@@ -115,9 +116,9 @@ function EventLog() {
           <div key={e.event_id} className={`log-row ${e.event_type === 'TASK_FAILED' ? 'is-err' : ''}`}>
             <time>{fmtTime(e.timestamp)}</time>
             <span className={`mtag m-${e.mode}`}>{e.mode.toUpperCase()}</span>
-            <b style={{ color: AGENTS[e.agent_id as keyof typeof AGENTS]?.appearance.accent ?? '#facc15' }}>{e.agent_id}</b>
+            <b style={{ color: AGENTS[e.agent_id as keyof typeof AGENTS]?.appearance.accent ?? '#facc15' }}>{agentLabel(e.agent_id)}</b>
             <span className="etype">{EVENT_LABEL_KO[e.event_type]}</span>
-            <span className="etext">{e.event_type === 'AGENT_MESSAGE' ? `“${String(e.data?.text ?? '').slice(0, 160)}”` : e.current_action}{e.error_message ? ` — ${e.error_message}` : ''}</span>
+            <span className="etext">{withAgentNames(e.event_type === 'AGENT_MESSAGE' ? `“${String(e.data?.text ?? '').slice(0, 160)}”` : e.current_action)}{e.error_message ? ` — ${e.error_message}` : ''}</span>
             {e.token_usage && <span className="tok">{fmtNum(e.token_usage.input_tokens + e.token_usage.output_tokens)} tok · {fmtUsd(e.cost ?? 0)}</span>}
           </div>
         ))}

@@ -362,6 +362,88 @@ async function main() {
       return { lumiMovedM: +movedM.toFixed(1), dotPixelsOf81: { atOldPositionBefore: dotBefore, atOldPositionAfter: dotOldAfter, atNewPositionAfter: dotNewAfter }, clickSelects: 6, follow: { targetGapBeforeM: +d0.toFixed(2), checkWalkedM: +jump.walked.toFixed(1), gapRightAfterWalkM: +jump.gap.toFixed(1), gapAfterCameraCaughtUpM: +d1.toFixed(2) } };
     });
 
+    await test('B10', '직원 이름 변경: 직원 관리 화면에서 이름을 바꾸면 3D 이름표·명패·패널·로그에 즉시 반영, 업무 진행 중에도 변경 가능(순간이동 없음), 서버·새로고침 후 유지, 기본 이름 복원', async () => {
+      await dismissOverlay();
+      await ev(`window.__engine.reset()`);
+      await ev(`window.__store.getState().set({ selected: null })`); // show the employee list, not one employee's inspector
+      const names = () => ev<Record<string, string>>(`window.__store.getState().names`);
+      const label = (id: string) => ev<string>(`window.__world.labels['${id}'].el.querySelector('b').textContent`);
+      const rename = async (id: string, name: string) => {
+        await page.click('.tabs .tab:has-text("직원 관리")');
+        await page.fill('#name-' + id, name);
+        await page.click(`.name-editor:has(#name-${id}) button.primary`);
+      };
+      const serverNames = async () => ((await (await fetch(`${base}/api/agent-names`)).json()) as { names: Record<string, string> }).names;
+      assert.equal((await names()).LUMI, 'LUMI');
+
+      // 1) rename while idle
+      const plate0 = await ev<string>(`window.__world.office.nameplates.LUMI.map.uuid`);
+      await ev('window.__mon.reset()');
+      await rename('LUMI', '서연');
+      await page.waitForFunction(`window.__store.getState().names.LUMI === '서연'`, null, { timeout: 20000 });
+      assert.equal(await label('LUMI'), '서연', '3D name tag');
+      assert.notEqual(await ev<string>(`window.__world.office.nameplates.LUMI.map.uuid`), plate0, 'the desk nameplate must be re-lettered');
+      assert.equal((await serverNames()).LUMI, '서연', 'saved on the server');
+      assert.match(await page.textContent('.staff-grid') ?? '', /서연/);
+      await shot('11-rename-staff');
+      commonMotionChecks(await mon()); // nobody jumps because of a rename
+      assert.ok(await ev<boolean>(`!!window.__world.chars.LUMI && !window.__world.chars['서연']`), 'the system ID stays the key');
+
+      // 2) a name that is already taken is refused
+      await rename('NOAH', '서연');
+      await page.waitForFunction(`/이미/.test(window.__store.getState().toast || '')`, null, { timeout: 15000, polling: 200 });
+      assert.equal((await names()).NOAH, 'NOAH');
+
+      // 3) rename in the middle of a DEMO run: the run goes on, nobody teleports, screens show the new names
+      await page.click('.tabs .tab:has-text("강의 시연")');
+      await page.click('button:has-text("DEMO A.")');
+      await ev(`window.__engine.setSpeed(3)`);
+      await ev('window.__mon.reset()');
+      await waitEvent('TASK_ASSIGNED', 120000);
+      const n0 = await ev<number>(`window.__store.getState().events.length`);
+      await rename('ATLAS', '김민준');
+      await page.waitForFunction(`window.__store.getState().names.ATLAS === '김민준'`, null, { timeout: 20000 });
+      await page.click('.tabs .tab:has-text("실시간 관제")');
+      await ev(`window.__store.getState().set({ selected: null })`);
+      await page.waitForFunction(`window.__store.getState().events.length > ${n0} + 2`, null, { timeout: 120000 });
+      assert.equal((await storeRun())?.status, 'in_progress', 'the run must keep going after a rename');
+      assert.equal(await label('ATLAS'), '김민준');
+      const ui = await ev<{ cards: string[]; cardText: string; logNames: string[]; logText: string; ids: string[] }>(`(() => ({
+        cards: [...document.querySelectorAll('.agent-card .ac-name')].map((e) => e.textContent),
+        cardText: [...document.querySelectorAll('.agent-card')].map((e) => e.textContent).join(' | '),
+        logNames: [...new Set([...document.querySelectorAll('.log-row > b')].map((e) => e.textContent))],
+        logText: [...document.querySelectorAll('.log-row .etext')].map((e) => e.textContent).join(' | '),
+        ids: [...new Set(window.__store.getState().events.map((e) => e.agent_id))] }))()`);
+      assert.ok(ui.cards.includes('김민준') && ui.cards.includes('서연') && !ui.cards.includes('ATLAS') && !ui.cards.includes('LUMI'), `right panel: ${ui.cards}`);
+      assert.ok(!/(?<![A-Za-z0-9_-])(ATLAS|LUMI)(?![A-Za-z0-9_-])/.test(ui.cardText), `an employee card still shows an old name: ${ui.cardText.slice(0, 300)}`);
+      assert.ok(ui.logNames.includes('김민준') && !ui.logNames.includes('ATLAS') && !ui.logNames.includes('LUMI'), `log names: ${ui.logNames}`);
+      assert.ok(/서연에게/.test(ui.logText) && !/(?<![A-Za-z0-9_-])(ATLAS|LUMI)(?![A-Za-z0-9_-])/.test(ui.logText), `log text still shows an old name: ${ui.logText.slice(0, 300)}`);
+      assert.ok(ui.ids.includes('ATLAS') && ui.ids.includes('LUMI') && !ui.ids.some((x) => /김민준|서연/.test(x)), 'recorded events keep the system IDs');
+      await sleep(2500);
+      await shot('12-rename-office');
+      commonMotionChecks(await mon());
+
+      // 4) the names survive a reload (server + this browser)
+      await ev(`window.__engine.reset()`);
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForFunction(`window.__world && window.__store && window.__world.labels && window.__world.labels.LUMI`, null, { timeout: 60000 });
+      await dismissOverlay();
+      assert.deepEqual([(await names()).ATLAS, (await names()).LUMI, await label('LUMI')], ['김민준', '서연', '서연']);
+      await page.waitForFunction(`Object.values(window.__world.chars).every((c) => c.rigKind === 'glb') && window.__world.ceoRigKind === 'glb'`, null, { timeout: 240000 });
+      await ev(MONITOR);
+
+      // 5) back to the default names
+      for (const id of ['ATLAS', 'LUMI']) {
+        await page.click('.tabs .tab:has-text("직원 관리")');
+        await page.click(`.name-editor:has(#name-${id}) button:has-text("기본 이름으로")`);
+        await page.waitForFunction(`window.__store.getState().names['${id}'] === '${id}'`, null, { timeout: 20000 });
+      }
+      assert.deepEqual(await serverNames(), { ATLAS: 'ATLAS', LUMI: 'LUMI', NOAH: 'NOAH', CODE: 'CODE', PIXEL: 'PIXEL', CHECK: 'CHECK' });
+      assert.equal(await label('ATLAS'), 'ATLAS');
+      await page.click('.tabs .tab:has-text("실시간 관제")');
+      return { renamedWhileIdle: 'LUMI→서연', renamedWhileRunning: 'ATLAS→김민준', duplicateRefused: true, keptAfterReload: true, restoredDefaults: true };
+    });
+
     await test('B09', '오프라인 시연: 백엔드 서버·API 없이(정적 파일만) DEMO B를 화면 조작으로 시작→승인→완료, "서버 오프라인" 표시, API 응답 0건', async () => {
       // a bare static file server for dist: every /api request fails, exactly like a stopped backend
       const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.md': 'text/markdown' };

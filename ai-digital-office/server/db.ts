@@ -46,7 +46,19 @@ CREATE TABLE IF NOT EXISTS audit (
 CREATE TABLE IF NOT EXISTS cache (
   key TEXT PRIMARY KEY, response TEXT, created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY, value TEXT, updated_at TEXT
+);
 `);
+
+/** Small non-secret office settings (e.g. the display names of the AI employees). Never store keys here. */
+export function getSetting(key: string): string | null {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
+  return row?.value ?? null;
+}
+export function setSetting(key: string, value: string) {
+  db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').run(key, value, new Date().toISOString());
+}
 
 export const nowIso = () => new Date().toISOString();
 let seq = 0;

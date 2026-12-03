@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { AgentId, OfficeEvent } from '../../shared/types';
 import { AGENT_IDS } from '../../shared/types';
-import { AGENTS, TOOL_LABEL_KO } from '../../shared/agents';
+import { AGENTS, TOOL_LABEL_KO, withAgentNames } from '../../shared/agents';
 import type { Activity } from './pose';
 import { CEO_SEAT, CEO_VISIT, LOUNGE_SPOTS, MEETING_SEATS, type Spot, deskSeat, deskVisitSpot } from './layout';
 import { drawMeetingDisplay, drawMonitor } from './office';
@@ -59,7 +59,7 @@ export class Director {
       this.monitorLines[id] = [];
       this.redrawMonitor(id);
     }
-    drawMeetingDisplay(world.office.meetingDisplay, { title: '회의실 대기 중', agenda: '진행 중인 회의 없음', lines: [], mode: 'demo' });
+    this.drawMeeting({ title: '회의실 대기 중', agenda: '진행 중인 회의 없음', lines: [], mode: 'demo' });
   }
 
   private ceoHead = () => this.world.ceo.headWorldPosition(new THREE.Vector3());
@@ -157,6 +157,18 @@ export class Director {
     const n = this.visitSlots.get(target) ?? 0;
     this.visitSlots.set(target, n + 1);
     return deskVisitSpot(target, n % 2);
+  }
+
+  private lastMeeting: Parameters<typeof drawMeetingDisplay>[1] | null = null;
+  private drawMeeting(state: Parameters<typeof drawMeetingDisplay>[1]) {
+    this.lastMeeting = state;
+    drawMeetingDisplay(this.world.office.meetingDisplay, state);
+  }
+
+  /** The CEO renamed someone: redraw every screen that shows a name. Purely visual — no work event is created. */
+  refreshNames() {
+    for (const id of AGENT_IDS) this.redrawMonitor(id);
+    if (this.lastMeeting) this.drawMeeting(this.lastMeeting);
   }
 
   private redrawMonitor(id: AgentId) {
@@ -263,7 +275,7 @@ export class Director {
           this.meetingSeat.set(p, idx);
           this.push(p, { spot: MEETING_SEATS[idx % MEETING_SEATS.length], activity: 'listening', dwell: 2, tag: 'meeting', lookAt: () => (this.speaking ? this.world.chars[this.speaking].headWorldPosition(new THREE.Vector3()) : new THREE.Vector3(-13.8, 1.6, -5.5)) });
         }
-        drawMeetingDisplay(this.world.office.meetingDisplay, { title: '회의', agenda: String(e.data?.agenda ?? e.current_action), lines: [], mode: e.mode });
+        this.drawMeeting({ title: '회의', agenda: String(e.data?.agenda ?? e.current_action), lines: [], mode: e.mode });
         focus(ps[0] ?? 'ATLAS', 'meeting');
         break;
       }
@@ -277,14 +289,14 @@ export class Director {
           if (this.atMeeting(actor)) ch.setActivity('talking');
           for (const p of AGENT_IDS) if (p !== actor && this.meetingSeat.has(p) && this.atMeeting(p)) this.world.chars[p].setActivity('listening');
           const st = useStore.getState();
-          drawMeetingDisplay(this.world.office.meetingDisplay, { title: '회의', agenda: st.meeting.agenda, lines: st.meeting.lines, mode: e.mode });
-          if (st.voice) speak(actor, text, () => this.world.chars[actor].talk(Math.min(12, 2 + text.length * 0.07)));
+          this.drawMeeting({ title: '회의', agenda: st.meeting.agenda, lines: st.meeting.lines, mode: e.mode });
+          if (st.voice) speak(actor, withAgentNames(text), () => this.world.chars[actor].talk(Math.min(12, 2 + text.length * 0.07)));
         }
         break;
       }
       case 'MEETING_ENDED': {
         const st = useStore.getState();
-        drawMeetingDisplay(this.world.office.meetingDisplay, { title: '회의 종료', agenda: st.meeting.agenda, lines: st.meeting.lines, mode: e.mode, decisions: (e.data?.decisions as string[]) ?? [] });
+        this.drawMeeting({ title: '회의 종료', agenda: st.meeting.agenda, lines: st.meeting.lines, mode: e.mode, decisions: (e.data?.decisions as string[]) ?? [] });
         for (const p of e.target_agents ?? []) {
           const Q = this.q[p];
           Q.queue = Q.queue.filter((t) => t.tag !== 'meeting'); // not started yet → the meeting is over, skip it

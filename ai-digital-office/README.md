@@ -56,6 +56,8 @@ LIVE를 켜려면 `.env.example`을 `.env`로 복사해 `ANTHROPIC_API_KEY`를 �
 | **PIXEL** (여) | 콘텐츠팀장 | 포스터·PPT·쇼츠 기획 | Multimodal · Creative |
 | **CHECK** (남) | 품질관리팀장 | 결과물 검증, 수정 요청 | Evaluation · Reflection |
 
+**이름은 언제든 바꿀 수 있습니다.** 상단 **직원 관리** 탭에서 각 직원 카드의 *이름* 칸에 새 이름을 쓰고 **이름 저장**을 누르면 3D 이름표·책상 명패·모니터·로그·회의 화면에 바로 반영됩니다(업무 진행 중에도 가능, **기본 이름으로** 단추로 복원). 위 표의 ATLAS·LUMI 등은 시스템 ID로, 기록을 잇는 열쇠라서 바뀌지 않습니다.
+
 업무 흐름: 지시 → 계획 → 배정 → (회의) → 실행(병렬/순차) → 검증 → 수정 → 통합 → **대표 승인** → 보관. 자세히: [AGENTS.md](AGENTS.md)
 
 ## 현재 상태 — 되는 것과 안 되는 것 (정직한 요약)
@@ -74,7 +76,7 @@ LIVE를 켜려면 `.env.example`을 `.env`로 복사해 `ANTHROPIC_API_KEY`를 �
 ```bash
 npm test
 ```
-단위 + 통합 테스트 23종(모의 Claude 서버). API 키·비용 불필요, 약 15초.
+단위 + 통합 테스트 25종(모의 Claude 서버). API 키·비용 불필요, 약 15초.
 
 ```bash
 npm run test:browser

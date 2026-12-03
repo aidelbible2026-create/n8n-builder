@@ -138,6 +138,42 @@ def recolour_clothes(a, preset):
         tie = (g > r * 1.08) & (lum > 0.08) & (v > 0.9) & (u > 0.3) & (u < 0.5)
         sel = shirt | tie
         new = np.clip(np.where(tie, lum * 1.5 + 0.25, lum), 0, 0.97)[..., None] * np.array([0.72, 0.96, 0.84])
+    elif preset == 'clean_skin':  # remove a tattoo printed on the torso skin (Female_Adult_03)
+        sel = (u > 0.24) & (u < 0.35) & (v > 0.33) & (v < 0.45) & (lum < blur(a, 14) @ np.array([0.299, 0.587, 0.114]) - 0.03)
+        sel = blur(np.repeat(sel[..., None].astype(np.float32), 3, 2), 3)[..., 0] > 0.05
+        new = blur(a, 26) * 1.03
+    elif preset == 'purple_to_silver':  # purple camisole -> silver-champagne satin top
+        sel = (r > g * 1.25) & (b > g * 1.25) & (lum > 0.06)
+        soft = blur(a, 2) @ np.array([0.299, 0.587, 0.114])
+        new = np.clip(soft * 1.5 + 0.22, 0, 0.97)[..., None] * np.array([0.97, 0.955, 0.93])
+    elif preset == 'grey_tee_to_camel':  # grey printed tee -> plain camel knit top
+        sat = a.max(2) - a.min(2)
+        sel = (sat < 0.07) & (lum > 0.22) & (u > 0.33) & (u < 0.67) & (v < 0.76)
+        flat = blur(a, 22) @ np.array([0.299, 0.587, 0.114])
+        new = np.clip((flat * 0.75 + lum * 0.25) * 1.25 + 0.3, 0, 0.98)[..., None] * np.array([0.80, 0.66, 0.50])  # print washes out
+    elif preset == 'denim_to_ivory':  # blue jeans (rips, whiskers) -> clean ivory trousers
+        sel = (b > r * 1.12) & (b >= g * 0.98) & (lum > 0.06)
+        soft = blur(a, 6) @ np.array([0.299, 0.587, 0.114])  # melts rips and stitching, keeps the folds
+        new = np.clip(soft * 0.75 + 0.5, 0, 0.96)[..., None] * np.array([1.0, 0.985, 0.94])
+    elif preset == 'blues_to_black':  # jeans + pale-blue shirt -> black trousers and a charcoal top
+        sel = (b > r * 1.06) & (b >= g * 0.98) & (lum > 0.05)
+        soft = blur(a, 3) @ np.array([0.299, 0.587, 0.114])
+        new = np.clip(soft * 0.26 + 0.012, 0, 1)[..., None] * np.array([1.0, 1.0, 1.05])
+    elif preset == 'grey_tee_to_navy':  # grey printed tee -> plain deep-navy knit top (the print disappears in the dark tone)
+        sat = a.max(2) - a.min(2)
+        sel = (sat < 0.07) & (lum > 0.22) & (u > 0.33) & (u < 0.67) & (v < 0.76)
+        flat = blur(a, 22) @ np.array([0.299, 0.587, 0.114])
+        new = np.clip((flat * 0.85 + lum * 0.15) * 0.42 + 0.02, 0, 0.5)[..., None] * np.array([0.58, 0.72, 1.3])
+    elif preset == 'brown_dress_to_silver':  # brown knit dress -> pearl-silver knit dress; brown belt and boots -> black leather
+        side = (u < 0.335) | (u > 0.665)
+        dress = ((~side) | ((v > 0.40) & (v < 0.605))) & (lum < 0.36) & (lum > 0.015)
+        leather = side & (((v > 0.285) & (v < 0.40)) | (v > 0.845) | ((v > 0.07) & (v < 0.30) & (u > 0.14) & (u < 0.86))) \
+            & (r > b * 1.15) & (lum < 0.42) & (lum > 0.015) & ~((r > 0.42) & (g > 0.32))  # the brass buckle stays
+        soft = blur(a, 1.2) @ np.array([0.299, 0.587, 0.114])
+        silver = np.clip((soft - 0.04) * 2.3 + 0.5, 0.25, 0.95)[..., None] * np.array([0.93, 0.94, 0.965])
+        black = np.clip(lum * 0.4 + 0.012, 0, 1)[..., None] * np.array([1.0, 1.0, 1.04])
+        sel = dress | leather
+        new = np.where(dress[..., None], silver, black)
     else:
         raise SystemExit(f'unknown clothes preset {preset}')
     m = blur(np.repeat(sel[..., None].astype(np.float32), 3, 2), 1.5)[..., :1]
@@ -206,7 +242,10 @@ def save_jpg(a, path, size, q=86):
     Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)).resize((size, size), Image.LANCZOS).save(path, quality=q, optimize=True)
 
 
+ONLY = [x for x in os.environ.get('ONLY', '').split(',') if x]  # e.g. ONLY=ATLAS,LUMI rebuilds just those
 for cid, cfg in CAST.items():
+    if ONLY and cid not in ONLY:
+        continue
     av = cfg['avatar']
     out = os.path.join(OUT, cid)
     os.makedirs(out, exist_ok=True)

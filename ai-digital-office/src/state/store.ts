@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { AgentId, AgentVisualStatus, ApprovalRequest, OfficeEvent, RunMode, SdailPhase } from '../../shared/types';
 import { AGENT_IDS } from '../../shared/types';
-import { AGENTS, LOCATION_LABEL_KO, TOOL_LABEL_KO } from '../../shared/agents';
+import { AGENTS, LOCATION_LABEL_KO, TOOL_LABEL_KO, agentNames } from '../../shared/agents';
 import { EVENT_EDU } from '../../shared/education';
 
 export type CameraMode = 'overview' | 'free' | 'follow' | 'closeup' | 'meeting' | 'ceo_office' | 'ceo_fp' | 'cinematic';
@@ -85,6 +85,8 @@ interface Store {
   overlay: 'intro' | 'outro' | null;
   quality: 'high' | 'low';
   modelKinds: Record<AgentId, 'proxy' | 'glb'>;
+  /** display names of the AI employees (the CEO can rename them; IDs never change) */
+  names: Record<AgentId, string>;
   toast: string | null;
   openArtifact: string | null;
   set: (p: Partial<Store>) => void;
@@ -140,6 +142,7 @@ export const useStore = create<Store>((set, get) => ({
   overlay: null,
   quality: 'high',
   modelKinds: Object.fromEntries(AGENT_IDS.map((a) => [a, 'proxy'])) as Record<AgentId, 'proxy' | 'glb'>,
+  names: agentNames(),
   toast: null,
   openArtifact: null,
   set: (p) => set(p),
@@ -236,3 +239,6 @@ export const useStore = create<Store>((set, get) => ({
     set({ agents, events: [...s.events, e].slice(-500), meeting, approvals, run, totals, concept, sdailDone });
   },
 }));
+
+/** Subscribe a component to the employees' display names (re-renders when the CEO renames someone). */
+export const useNames = () => useStore((s) => s.names);

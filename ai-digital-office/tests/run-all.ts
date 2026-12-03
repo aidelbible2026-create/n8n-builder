@@ -245,6 +245,47 @@ async function main() {
     assert.ok(Array.isArray((e.json as { decisions: string[] }).decisions));
   });
 
+  await test('U07', '직원 이름 변경: ID는 그대로·표시 이름만 변경, 문장 속 이름 치환(조사 보정), 잘못된 이름 거부, 기본 이름 복원', async () => {
+    const A = await import('../shared/agents');
+    const { DemoRunner } = await import('../shared/demoRunner');
+    const { SCENARIOS } = await import('../shared/scenarios');
+    assert.equal(A.withAgentNames('LUMI에게 "조사" 배정'), 'LUMI에게 "조사" 배정', 'nothing renamed → text untouched');
+    assert.equal(A.systemPromptFor('LUMI'), A.AGENTS.LUMI.systemPrompt, 'nothing renamed → prompt untouched');
+    try {
+      assert.equal(A.setAgentName('LUMI', '  서연  '), '서연');
+      assert.equal(A.setAgentName('ATLAS', '김민준'), '김민준');
+      assert.equal(A.AGENTS.LUMI.id, 'LUMI', 'the system ID never changes');
+      assert.equal(A.agentLabel('LUMI'), '서연'); assert.equal(A.agentLabel('CEO'), '대표'); assert.equal(A.agentLabel('CODE'), 'CODE');
+      assert.equal(A.withAgentNames('LUMI에게 "조사" 배정'), '서연에게 "조사" 배정');
+      assert.equal(A.withAgentNames('ATLAS가 계획을 수립, LUMI가 조사, CHECK가 검증'), '김민준이 계획을 수립, 서연이 조사, CHECK가 검증', 'Korean particles follow the new name');
+      assert.equal(A.withAgentNames('LUMI는 ATLAS와 회의'), '서연은 김민준과 회의');
+      assert.equal(A.withAgentNames('DESK_LUMI · LUMI-2 · ATLASES'), 'DESK_LUMI · LUMI-2 · ATLASES', 'identifiers that merely contain an ID are left alone');
+      // validation
+      assert.match(A.agentNameProblem('NOAH', '서연') ?? '', /이미/, 'duplicate name');
+      assert.match(A.agentNameProblem('NOAH', 'atlas') ?? '', /시스템 ID/, "another employee's ID");
+      assert.match(A.agentNameProblem('NOAH', A.CEO_PROFILE.name) ?? '', /대표/);
+      assert.equal(A.agentNameProblem('LUMI', '서연'), null, 'keeping your own name is fine');
+      assert.equal(A.cleanAgentName('<b>지우</b>\n"x"'), 'b 지우 /b x', 'markup characters and line breaks are removed');
+      assert.equal([...A.cleanAgentName('가'.repeat(40))].length, A.AGENT_NAME_MAX);
+      // prompts: the model is told the names but must keep using IDs as keys
+      const sp = A.systemPromptFor('LUMI');
+      assert.ok(sp.startsWith(A.AGENTS.LUMI.systemPrompt) && sp.includes('LUMI = "서연"') && sp.includes('당신의 이름은 "서연"') && sp.includes('ATLAS, LUMI'));
+      // new DEMO documents use the new names; events keep the IDs
+      const evs: OfficeEvent[] = []; const arts: { content: string }[] = [];
+      const r = new DemoRunner(SCENARIOS[0], (e) => evs.push(e), (a) => arts.push(a));
+      for (let i = 0; i < 500 && !r.isWaitingApproval; i++) r.step();
+      assert.ok(evs.length > 10 && evs.every((e) => !/서연|김민준/.test(e.agent_id)), 'event agent_id stays the system ID');
+      assert.ok(evs.some((e) => e.agent_id === 'LUMI'));
+      assert.ok(arts.length > 0 && !arts.some((a) => /(?<![A-Za-z0-9_-])LUMI(?![A-Za-z0-9_-])/.test(a.content)), 'new DEMO documents must not show the old name');
+      assert.ok(arts.some((a) => /서연|김민준/.test(a.content)), 'new DEMO documents use the new names');
+      // saved table → apply; bad entries ignored
+      A.applyAgentNames({ LUMI: '하늘', NOAH: '하늘', XYZ: 'x', CODE: 42 });
+      assert.deepEqual(A.agentNames(), { ...A.DEFAULT_AGENT_NAMES, LUMI: '하늘' });
+      assert.equal(A.setAgentName('LUMI', ''), 'LUMI', 'empty → default name');
+    } finally { A.applyAgentNames({}); }
+    assert.deepEqual(A.agentNames(), A.DEFAULT_AGENT_NAMES);
+  });
+
   // ───────────────────────────── integration
   console.log('\n[2] 통합 테스트 — 앱 서버 + 모의 Claude 서버 (LIVE 파이프라인)');
   const app = await startApp({ ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: FAKE_KEY }, 'app1');
@@ -535,6 +576,38 @@ async function main() {
       assert.equal(conns.find((c) => c.id === 'claude')!.status, 'not_configured');
       assert.ok(conns.every((c) => c.status !== 'connected'));
     } finally { await app3.stop(); }
+  });
+
+  await test('I17', '직원 이름 변경(서버): 저장·검증·감사 기록, LIVE 프롬프트에 새 이름 전달(이벤트는 ID 유지), 서버 재시작 후에도 유지, 기본값 복원', async () => {
+    let appN = await startApp({ ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: FAKE_KEY }, 'appNames');
+    try {
+      const put = (id: string, name: string, expect?: number) => j(appN.base, `/api/agents/${id}/name`, { method: 'PUT', body: JSON.stringify({ name }), expect });
+      assert.equal((await j(appN.base, '/api/agent-names')).names.LUMI, 'LUMI');
+      assert.equal((await put('LUMI', ' 서연 ')).name, '서연');
+      assert.match((await put('NOAH', '서연', 400)).error, /이미/);
+      assert.match((await put('NOAH', 'ATLAS', 400)).error, /시스템 ID/);
+      await put('NOBODY', '철수', 404);
+      assert.equal((await j(appN.base, '/api/health')).agentNames.LUMI, '서연');
+      const lumi = (await j<{ id: string; name: string }[]>(appN.base, '/api/agents')).find((a) => a.id === 'LUMI')!;
+      assert.equal(lumi.name, '서연');
+      const audits = await j<{ action: string; target: string; detail: string }[]>(appN.base, '/api/audit');
+      assert.ok(audits.some((a) => a.action === 'agent.rename' && a.target === 'LUMI' && a.detail === 'LUMI → 서연'));
+      // LIVE: the model is told the new name; events still carry the system ID
+      const st = await openStream(appN.base);
+      const n0 = mock.requests.length;
+      const { id } = await post(appN.base, '/api/runs', { instruction: '이름 변경 후 업무 지시 (테스트 7)', title: '통합 테스트 7' });
+      await st.waitFor((e) => e.project_id === id && e.event_type === 'PLAN_CREATED', 'PLAN_CREATED', 20000);
+      await post(appN.base, `/api/runs/${id}/control`, { action: 'stop' });
+      await st.waitFor((e) => e.project_id === id && e.event_type === 'TASK_FAILED', 'TASK_FAILED', 15000);
+      st.close();
+      assert.ok(mock.requests.slice(n0).some((q) => q.system.includes('[직원 호칭]') && q.system.includes('LUMI = "서연"')), 'the system prompt must carry the new name');
+      assert.ok(st.events.filter((e) => e.project_id === id).every((e) => ['ATLAS', 'LUMI', 'NOAH', 'CODE', 'PIXEL', 'CHECK', 'CEO', 'SYSTEM'].includes(e.agent_id)), 'events keep system IDs');
+      // survives a restart
+      await appN.stop();
+      appN = await startApp({ ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: FAKE_KEY }, 'appNames');
+      assert.equal((await j(appN.base, '/api/agent-names')).names.LUMI, '서연', 'name must be kept after a server restart');
+      assert.equal((await j(appN.base, `/api/agents/LUMI/name`, { method: 'PUT', body: JSON.stringify({ name: '' }) })).name, 'LUMI', 'empty name → default');
+    } finally { await appN.stop(); }
   });
 
   await test('S01', '저장소: 소스·문서·빌드 결과물에 비밀키 형태 문자열이 없다, .env는 git 추적 제외', () => {

@@ -22,7 +22,7 @@ npm run build          # 타입 검사 + 프런트 빌드(dist)
 npm start              # 운영: 서버가 dist까지 제공 → http://localhost:8787
 npm run typecheck
 npm test               # 단위 + 통합(모의 Claude 서버). API 키·비용 불필요. 약 15초
-npm run test:browser   # 실제 Chromium으로 DEMO/LIVE(모의)/REPLAY. build 먼저. Playwright 필요. 약 12~15분(GPU 없을 때). 일부만: `npx tsx tests/browser-tests.ts B01,B03`
+npm run test:browser   # 실제 Chromium으로 DEMO/LIVE(모의)/REPLAY. build 먼저. Playwright 필요. 약 20분(GPU 없을 때). 일부만: `npx tsx tests/browser-tests.ts B01,B03`
 npm run mock-claude    # 모의 Claude 서버만 실행(127.0.0.1:8799)
 ```
 
@@ -56,7 +56,8 @@ data/        (실행 시 생성, git 제외) office.db + artifacts/
 - 동작·검증됨: DEMO 전 과정, LIVE 파이프라인(모의 Claude 서버 대상), REPLAY, 대표 통제·승인, 메모리, 스킬, 비용 집계, 길찾기.
 - 검증 안 됨: **실제 Anthropic API 키로의 LIVE 실행**, 실제 GPU에서의 FPS·화질, n8n·Notion·Webhook 실제 전송.
 - 캐릭터: Microsoft Rocketbox(MIT) 기반 실사형 GLB 7종(대표 양일동 + 직원 6명) 탑재. 배역·보정은 `tools/characters/`. 초실사·한국인 스캔 모델은 아님(ASSET_LICENSES.md).
-- 캐릭터 외모는 대표가 준 참고 사진의 스타일(머리·옷·분위기)만 반영. 실제 인물 얼굴은 복제하지 않음. ATLAS는 총괄이사(여).
+- 캐릭터 외모는 대표가 준 참고 사진의 스타일(머리·옷·분위기)만 반영. 실제 인물 얼굴은 복제하지 않음. ATLAS는 총괄이사(여) — 동아시아인 얼굴형 원본(Female_Adult_11) 사용.
+- 직원 이름: 대표가 **직원 관리** 탭에서 언제든 변경. `AGENTS[id].name`이 표시 이름이고 ID(ATLAS…)는 절대 바꾸지 않는다. 화면에 ID를 직접 찍지 말고 `agentLabel(id)`·`withAgentNames(text)`(`shared/agents.ts`)를 쓴다. 저장: 서버 `settings` 테이블 + 브라우저 localStorage(`src/state/names.ts`). 이름 변경은 업무 이벤트가 아니다(3D는 표시만 갱신).
 - 사무실: 강남 최고급 사옥 콘셉트로 직접 디자인(대리석·월넛·황동·석양 스카이라인). 재질은 전부 `textures.ts`의 코드 생성. 천장은 아래에서만 보이게(위에서 내려다보는 카메라용) 만든 것이니 양면으로 바꾸지 말 것.
 
 ## 커밋

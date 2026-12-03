@@ -8,8 +8,8 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { AgentId } from '../../shared/types';
 import { AGENT_IDS, STATUS_LABEL_KO } from '../../shared/types';
-import { AGENTS, CEO_PROFILE } from '../../shared/agents';
-import { buildOffice, type OfficeBuild } from './office';
+import { AGENTS, CEO_PROFILE, withAgentNames } from '../../shared/agents';
+import { buildOffice, refreshNameplates, type OfficeBuild } from './office';
 import { NavGrid } from './nav';
 import { Character } from './character';
 import { CEO_SEAT, deskSeat } from './layout';
@@ -173,8 +173,8 @@ export class World {
     if (!L) return;
     const c = STATUS_COLOR[a.status] ?? '#64748b';
     const ag = AGENTS[id];
-    const html = `<div class="al-top"><b>${ag.name}</b><span class="al-title">${ag.titleKo}</span><span class="al-status" style="background:${c}">${STATUS_LABEL_KO[a.status]}</span></div>`
-      + (a.task ? `<div class="al-task">${escapeHtml(a.task).slice(0, 60)}</div>` : '')
+    const html = `<div class="al-top"><b>${escapeHtml(ag.name)}</b><span class="al-title">${ag.titleKo}</span><span class="al-status" style="background:${c}">${STATUS_LABEL_KO[a.status]}</span></div>`
+      + (a.task ? `<div class="al-task">${escapeHtml(withAgentNames(a.task).slice(0, 60))}</div>` : '')
       + (a.tool ? `<div class="al-tool">🔧 ${escapeHtml(a.tool)}</div>` : '')
       + (selected && rigKind === 'proxy' ? `<div class="al-proxy">임시 3D 모델 (PROXY)</div>` : '');
     if (L.el.innerHTML !== html) L.el.innerHTML = html;
@@ -183,9 +183,15 @@ export class World {
     this.chars[id].selectionRing.visible = selected;
   }
 
+  /** The CEO renamed someone: re-letter the desk nameplates (name tags are refreshed by updateLabel). */
+  refreshNames() {
+    refreshNameplates(this.office);
+  }
+
   say(id: AgentId, text: string, seconds = 7) {
     const L = this.labels[id];
     if (!L) return;
+    text = withAgentNames(text);
     L.bubble.textContent = text.length > 140 ? text.slice(0, 140) + '…' : text;
     L.bubble.classList.add('show');
     L.bubbleUntil = performance.now() + seconds * 1000;

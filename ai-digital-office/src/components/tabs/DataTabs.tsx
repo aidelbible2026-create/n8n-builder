@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useStore, type ArtifactItem } from '../../state/store';
+import { useNames, useStore, type ArtifactItem } from '../../state/store';
 import { api } from '../../state/engine';
 import { AGENT_IDS, type AgentId } from '../../../shared/types';
-import { AGENTS, TOOL_LABEL_KO } from '../../../shared/agents';
+import { AGENTS, TOOL_LABEL_KO, agentLabel, withAgentNames } from '../../../shared/agents';
 import { fmtDate, fmtKrw, fmtNum, fmtUsd } from '../../ui';
 import { notify } from '../TopBar';
 import { Markdown } from '../markdown';
@@ -17,6 +17,7 @@ const STATUS_KO: Record<string, { t: string; c: string }> = {
 const ALL_TOOLS = ['planner', 'web_search', 'artifact_store', 'memory', 'skill_library', 'json_validator', 'n8n', 'calendar_draft', 'email_draft', 'image_prompt'];
 
 export function ToolsTab() {
+  useNames();
   const online = useStore((s) => s.serverOnline);
   const allArtifacts = useStore((s) => s.artifacts);
   const artifacts = useMemo(() => allArtifacts.filter((a) => a.mode === 'live'), [allArtifacts]);
@@ -63,7 +64,7 @@ export function ToolsTab() {
               <div key={c.id} className="card conn">
                 <div className="row-between"><b>{c.name}</b><span className={`chip ${STATUS_KO[c.status]?.c}`}>{STATUS_KO[c.status]?.t ?? c.status}</span></div>
                 <p className="small">{c.detail}</p>
-                <div className="small muted">사용 직원: {c.usedBy.join(', ') || '-'}{c.approvalRequired ? ' · 외부 작업 시 대표 승인 필수' : ''}{c.env.length ? ` · 설정: ${c.env.join(', ')}` : ''}</div>
+                <div className="small muted">사용 직원: {c.usedBy.map(agentLabel).join(', ') || '-'}{c.approvalRequired ? ' · 외부 작업 시 대표 승인 필수' : ''}{c.env.length ? ` · 설정: ${c.env.join(', ')}` : ''}</div>
               </div>
             ))}
           </div>
@@ -71,20 +72,20 @@ export function ToolsTab() {
       ))}
       <h3>직원별 도구 권한</h3>
       <table className="tbl matrix">
-        <thead><tr><th>도구</th>{AGENT_IDS.map((a) => <th key={a}>{a}</th>)}</tr></thead>
+        <thead><tr><th>도구</th>{AGENT_IDS.map((a) => <th key={a}>{AGENTS[a].name}</th>)}</tr></thead>
         <tbody>{ALL_TOOLS.map((t) => <tr key={t}><td>{TOOL_LABEL_KO[t] ?? t}</td>{AGENT_IDS.map((a) => <td key={a} className="c">{AGENTS[a].tools.includes(t) ? '●' : ''}</td>)}</tr>)}</tbody>
       </table>
-      <p className="note small">웹 검색은 LUMI의 호출에만 붙고, n8n 워크플로 등록은 CODE의 결과물로만 요청할 수 있습니다(서버에서 검사, 대표 승인 후 실행).</p>
+      <p className="note small">{withAgentNames('웹 검색은 LUMI의 호출에만 붙고, n8n 워크플로 등록은 CODE의 결과물로만 요청할 수 있습니다(서버에서 검사, 대표 승인 후 실행).')}</p>
       <h3>외부 작업 (승인 후 실행)</h3>
       <div className="card add-mem">
         <select value={ext.kind} onChange={(e) => setExt({ ...ext, kind: e.target.value })}>
           <option value="notion_publish">Notion에 결과물 게시</option>
           <option value="webhook_post">Webhook으로 결과물 전송</option>
-          <option value="n8n_create_workflow">n8n에 워크플로 생성 (CODE 결과물의 JSON · 비활성 상태로 등록)</option>
+          <option value="n8n_create_workflow">{withAgentNames('n8n에 워크플로 생성 (CODE 결과물의 JSON · 비활성 상태로 등록)')}</option>
         </select>
         <select value={ext.artifact} onChange={(e) => setExt({ ...ext, artifact: e.target.value })}>
           <option value="">LIVE 결과물 선택…</option>
-          {artifacts.map((a) => <option key={a.id} value={a.id}>{a.agent_id} · {a.title}</option>)}
+          {artifacts.map((a) => <option key={a.id} value={a.id}>{agentLabel(a.agent_id)} · {a.title}</option>)}
         </select>
         <button onClick={request}>승인 요청 만들기</button>
       </div>
@@ -105,6 +106,7 @@ export function ToolsTab() {
 interface ArtRow { id: string; run_id: string; agent_id: AgentId; title: string; kind: string; version: number; created_at: string; mode: string }
 
 export function ArtifactsTab() {
+  useNames();
   const local = useStore((s) => s.artifacts);
   const openId = useStore((s) => s.openArtifact);
   const online = useStore((s) => s.serverOnline);
@@ -127,13 +129,13 @@ export function ArtifactsTab() {
   return (
     <div className="artifacts">
       <div className="art-list">
-        <select value={agent} onChange={(e) => setAgent(e.target.value)}><option value="">전체 직원</option>{AGENT_IDS.map((a) => <option key={a} value={a}>{a}</option>)}</select>
+        <select value={agent} onChange={(e) => setAgent(e.target.value)}><option value="">전체 직원</option>{AGENT_IDS.map((a) => <option key={a} value={a}>{AGENTS[a].name}</option>)}</select>
         {all.length === 0 && <p className="note">결과물이 없습니다.</p>}
         {all.map((a) => (
           <button key={a.id} className={`art-item ${cur?.id === a.id ? 'on' : ''}`} onClick={() => open(a.id)}>
             <span className={`mtag m-${a.mode}`}>{a.mode.toUpperCase()}</span>
             <b>{a.title}</b>
-            <small>{a.agent_id} · v{a.version} · {fmtDate(a.created_at)}</small>
+            <small>{agentLabel(a.agent_id)} · v{a.version} · {fmtDate(a.created_at)}</small>
           </button>
         ))}
       </div>
@@ -141,7 +143,7 @@ export function ArtifactsTab() {
         {!cur ? <p className="note">결과물을 선택하세요. LIVE 결과물은 서버의 <code>data/artifacts/</code>에 버전별로 저장됩니다. DEMO 결과물은 저장되지 않는 예시입니다.</p> : (
           <>
             <div className="row-between">
-              <div><span className={`mtag m-${cur.mode}`}>{cur.mode.toUpperCase()}</span> <b>{cur.title}</b> <small className="muted">{cur.agent_id} · v{cur.version}</small></div>
+              <div><span className={`mtag m-${cur.mode}`}>{cur.mode.toUpperCase()}</span> <b>{cur.title}</b> <small className="muted">{agentLabel(cur.agent_id)} · v{cur.version}</small></div>
               <div className="btn-row">
                 {cur.server ? <a className="btn" href={`/api/artifacts/${cur.id}/download`}>Markdown 다운로드</a> : <button onClick={() => { const b = new Blob([cur.content], { type: 'text/markdown' }); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = `${cur.title}.md`; l.click(); URL.revokeObjectURL(u); }}>Markdown 다운로드</button>}
                 <button onClick={() => navigator.clipboard?.writeText(cur.content).then(() => notify('복사됨'))}>복사</button>
@@ -160,6 +162,7 @@ interface Sum { c: number; i: number; o: number; n: number; cached: number; w: n
 interface Costs { pricingSourceDate: string; prices: Record<string, { input: number; output: number; cacheRead?: number; cacheWrite?: number }>; budgets: { perRunUsd: number; dailyUsd: number; monthlyUsd: number }; today: Sum; month: Sum; mockToday: Sum; byRun: { id: string; title: string; started_at: string; total_cost: number; input_tokens: number; output_tokens: number; endpoint_is_mock: number; status: string }[]; byAgent: { agent_id: string; model: string; cost: number; input: number; output: number; calls: number }[] }
 
 export function CostsTab() {
+  useNames();
   const online = useStore((s) => s.serverOnline);
   const health = useStore((s) => s.liveModels);
   const [c, setC] = useState<Costs | null>(null);
@@ -184,7 +187,7 @@ export function CostsTab() {
       </ul>
       <h3>직원·모델별 누적 (실제 API)</h3>
       <table className="tbl"><thead><tr><th>직원</th><th>모델</th><th>호출</th><th>입력</th><th>출력</th><th>비용</th></tr></thead>
-        <tbody>{c.byAgent.length === 0 ? <tr><td colSpan={6} className="muted">기록 없음</td></tr> : c.byAgent.map((r) => <tr key={r.agent_id + r.model}><td>{r.agent_id}</td><td><code>{r.model}</code></td><td>{r.calls}</td><td>{fmtNum(r.input)}</td><td>{fmtNum(r.output)}</td><td>{fmtUsd(r.cost)}</td></tr>)}</tbody></table>
+        <tbody>{c.byAgent.length === 0 ? <tr><td colSpan={6} className="muted">기록 없음</td></tr> : c.byAgent.map((r) => <tr key={r.agent_id + r.model}><td>{agentLabel(r.agent_id)}</td><td><code>{r.model}</code></td><td>{r.calls}</td><td>{fmtNum(r.input)}</td><td>{fmtNum(r.output)}</td><td>{fmtUsd(r.cost)}</td></tr>)}</tbody></table>
       <h3>업무별</h3>
       <table className="tbl"><thead><tr><th>시작</th><th>업무</th><th>상태</th><th>토큰</th><th>비용</th></tr></thead>
         <tbody>{c.byRun.length === 0 ? <tr><td colSpan={5} className="muted">기록 없음</td></tr> : c.byRun.map((r) => <tr key={r.id}><td>{fmtDate(r.started_at)}</td><td>{r.title}{r.endpoint_is_mock ? <span className="chip warn">모의</span> : null}</td><td>{r.status}</td><td>{fmtNum(r.input_tokens + r.output_tokens)}</td><td>{fmtUsd(r.total_cost)}</td></tr>)}</tbody></table>

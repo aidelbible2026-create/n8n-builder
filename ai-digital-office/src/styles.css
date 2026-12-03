@@ -310,3 +310,11 @@ h4 { font-size: 14px; color: var(--muted); text-transform: none; }
 .ui-crash pre { max-width: 800px; white-space: pre-wrap; background: #111a2e; border: 1px solid var(--line); border-radius: 8px; padding: 10px; color: #fca5a5; font-size: 13px; text-align: left; }
 .ui-crash button { justify-self: center; font-size: 18px; padding: 10px 22px; }
 .agent-label.ceo-label { --accent: #eab308; cursor: default; pointer-events: none; }
+
+/* employee rename (직원 관리 탭) */
+.staff-help { grid-column: 1 / -1; border-left: 4px solid var(--accent); }
+.staff-help p { margin: 6px 0 0; line-height: 1.6; }
+.name-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 6px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.name-editor label { font-weight: 700; }
+.name-editor input { flex: 1 1 110px; min-width: 0; font-size: 16px; font-weight: 700; padding: 6px 8px; }
+.name-editor small { flex-basis: 100%; }

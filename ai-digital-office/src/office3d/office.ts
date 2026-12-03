@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import type { AgentId } from '../../shared/types';
-import { AGENTS } from '../../shared/agents';
+import { AGENT_IDS, type AgentId } from '../../shared/types';
+import { AGENTS, agentLabel, withAgentNames } from '../../shared/agents';
 import { CEO_SEAT, DESKS, FLOOR, MEETING_SEATS, WALLS, WALL_H, deskSeat } from './layout';
 import * as TX from './textures';
 
@@ -23,6 +23,8 @@ export interface OfficeBuild {
   group: THREE.Group;
   monitors: Record<AgentId, ScreenSurface>;
   meetingDisplay: ScreenSurface;
+  /** the lettered face of each desk nameplate (redrawn when the CEO renames an employee) */
+  nameplates: Record<AgentId, THREE.MeshStandardMaterial>;
   chairs: Record<string, THREE.Object3D>;
   sun: THREE.DirectionalLight;
 }
@@ -248,6 +250,7 @@ export function buildOffice(scene: THREE.Scene): OfficeBuild {
   // ── desks: walnut tops on brass frames, leather pads, reeded-glass divider
   const chairs: Record<string, THREE.Object3D> = {};
   const monitors = {} as Record<AgentId, ScreenSurface>;
+  const nameplates = {} as Record<AgentId, THREE.MeshStandardMaterial>;
   const padMat = new THREE.MeshStandardMaterial({ color: '#1e1b19', roughness: 0.7 });
   const reeded = new THREE.MeshPhysicalMaterial({ color: '#efe6d6', transparent: true, opacity: 0.5, roughness: 0.55 });
   for (const d of DESKS) {
@@ -305,11 +308,8 @@ export function buildOffice(scene: THREE.Scene): OfficeBuild {
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.1, 16), brass);
     pot.position.set(d.facing * -0.7, 0.81, d.facing * 0.25); g.add(pot);
     addFoliage(g, d.facing * -0.7, 0.88, d.facing * 0.25, 0.12, 6);
-    const nameTex = TX.labelTexture([
-      { text: AGENTS[d.agent].name, font: '700 54px Georgia, Arial', color: '#f3dc9c' },
-      { text: AGENTS[d.agent].titleKo, font: '500 40px "Noto Sans KR", Arial', color: '#d8ccb8' },
-    ], 512, 160, '#17181b');
-    const np = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.09, 0.012), [brass, brass, brass, brass, new THREE.MeshStandardMaterial({ map: nameTex, roughness: 0.4 }), brass]);
+    nameplates[d.agent] = new THREE.MeshStandardMaterial({ map: nameplateTexture(d.agent), roughness: 0.4 });
+    const np = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.09, 0.012), [brass, brass, brass, brass, nameplates[d.agent], brass]);
     np.position.set(d.facing * 0.2, 0.805, -d.facing * 0.37);
     np.rotation.y = d.facing === 1 ? 0 : Math.PI;
     g.add(np);
@@ -498,7 +498,7 @@ export function buildOffice(scene: THREE.Scene): OfficeBuild {
     scene.add(p);
   }
 
-  return { group, monitors, meetingDisplay: md, chairs, sun };
+  return { group, monitors, meetingDisplay: md, nameplates, chairs, sun };
 }
 
 // ───────────────────────────── furniture helpers
@@ -679,6 +679,27 @@ function addPlant(parent: THREE.Object3D, x: number, z: number, h: number) {
 }
 
 // ───────────────────────────── live screen drawing
+/** Brass desk nameplate: display name over the job title. */
+function nameplateTexture(id: AgentId) {
+  const name = AGENTS[id].name;
+  const px = name.length <= 6 ? 54 : name.length <= 9 ? 44 : 36;
+  return TX.labelTexture([
+    { text: name, font: `700 ${px}px Georgia, "Noto Sans KR", Arial`, color: '#f3dc9c' },
+    { text: AGENTS[id].titleKo, font: '500 40px "Noto Sans KR", Arial', color: '#d8ccb8' },
+  ], 512, 160, '#17181b');
+}
+
+/** Re-letter every desk nameplate with the current display names. */
+export function refreshNameplates(office: OfficeBuild) {
+  for (const id of AGENT_IDS) {
+    const m = office.nameplates[id];
+    if (!m) continue;
+    m.map?.dispose();
+    m.map = nameplateTexture(id);
+    m.needsUpdate = true;
+  }
+}
+
 export function drawMonitor(s: ScreenSurface, agent: AgentId, state: { status: string; task: string; tool: string | null; mode: string; lines: string[] }) {
   const { ctx: g, canvas } = s;
   const W = canvas.width, H = canvas.height;
@@ -686,15 +707,15 @@ export function drawMonitor(s: ScreenSurface, agent: AgentId, state: { status: s
   g.fillStyle = '#0b1220'; g.fillRect(0, 0, W, H);
   g.fillStyle = '#111c33'; g.fillRect(0, 0, W, 40);
   g.fillStyle = accent; g.fillRect(0, 0, 8, 40);
-  g.fillStyle = '#e2e8f0'; g.font = '700 22px Arial'; g.fillText(`${agent} · ${AGENTS[agent].titleEn}`, 18, 27);
+  g.fillStyle = '#e2e8f0'; g.font = '700 22px "Noto Sans KR", Arial'; g.fillText(`${AGENTS[agent].name} · ${AGENTS[agent].titleEn}`, 18, 27, W - 110);
   g.fillStyle = state.mode === 'live' ? '#22c55e' : state.mode === 'demo' ? '#f59e0b' : '#a78bfa';
   g.font = '700 16px Arial'; g.textAlign = 'right'; g.fillText(state.mode.toUpperCase(), W - 14, 26); g.textAlign = 'left';
   g.fillStyle = '#94a3b8'; g.font = '500 18px "Noto Sans KR", Arial'; g.fillText(state.status, 18, 72);
   g.fillStyle = '#f8fafc'; g.font = '600 22px "Noto Sans KR", Arial';
-  wrap(g, state.task || '대기 중', 18, 104, W - 36, 28, 2);
+  wrap(g, withAgentNames(state.task) || '대기 중', 18, 104, W - 36, 28, 2);
   if (state.tool) { g.fillStyle = accent; g.font = '600 18px "Noto Sans KR", Arial'; g.fillText(`🔧 ${state.tool}`, 18, 172); }
   g.fillStyle = '#64748b'; g.font = '15px monospace';
-  state.lines.slice(-6).forEach((l, i) => g.fillText(l.slice(0, 64), 18, 210 + i * 22));
+  state.lines.slice(-6).forEach((l, i) => g.fillText(withAgentNames(l).slice(0, 64), 18, 210 + i * 22));
   s.texture.needsUpdate = true;
 }
 
@@ -708,13 +729,15 @@ export function drawMeetingDisplay(s: ScreenSurface, state: { title: string; age
   g.fillStyle = state.mode === 'live' ? '#22c55e' : state.mode === 'demo' ? '#f59e0b' : '#a78bfa';
   g.textAlign = 'right'; g.fillText(state.mode === 'live' ? 'LIVE' : state.mode === 'demo' ? 'DEMO (모의)' : 'REPLAY', W - 40, 56); g.textAlign = 'left';
   g.fillStyle = '#f8fafc'; g.font = '700 44px "Noto Sans KR", Arial';
-  wrap(g, state.agenda || state.title, 40, 130, W - 80, 52, 2);
+  wrap(g, withAgentNames(state.agenda || state.title), 40, 130, W - 80, 52, 2);
   let y = 250;
   g.font = '500 30px "Noto Sans KR", Arial';
   for (const l of state.lines.slice(-6)) {
-    g.fillStyle = '#7dd3fc'; g.fillText(l.agent, 40, y);
+    const who = agentLabel(l.agent);
+    g.fillStyle = '#7dd3fc'; g.fillText(who, 40, y, 300);
+    const tx = Math.max(190, 40 + Math.min(300, g.measureText(who).width) + 26); // long names push the sentence right
     g.fillStyle = '#e2e8f0';
-    y = wrap(g, l.text, 190, y, W - 230, 36, 2) + 44;
+    y = wrap(g, withAgentNames(l.text), tx, y, W - tx - 40, 36, 2) + 44;
     if (y > H - 30) break;
   }
   if (state.decisions?.length) {

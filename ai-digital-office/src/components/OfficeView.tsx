@@ -5,6 +5,7 @@ import { engine } from '../state/engine';
 import { useStore, type CameraMode } from '../state/store';
 import { AGENT_IDS } from '../../shared/types';
 import { CONCEPTS, SDAIL } from '../../shared/education';
+import { withAgentNames } from '../../shared/agents';
 import { modeInfo } from '../ui';
 import * as layout from '../office3d/layout';
 
@@ -52,6 +53,7 @@ export function OfficeView() {
     updateLabels();
     const unsub = useStore.subscribe((s, p) => {
       if (s.agents !== p.agents || s.selected !== p.selected || s.modelKinds !== p.modelKinds) updateLabels();
+      if (s.names !== p.names) { updateLabels(); world.refreshNames(); director.refreshNames(); }
       if (s.quality !== p.quality) world.setQuality(s.quality);
     });
     const ro = new ResizeObserver(() => world.resize());
@@ -173,6 +175,7 @@ function CameraBar() {
 function EduCard() {
   const edu = useStore((s) => s.eduMode);
   const concept = useStore((s) => s.concept);
+  useStore((s) => s.names);
   const [hidden, setHidden] = useState<number | null>(null);
   if (!edu || !concept || hidden === concept.at) return null;
   const c = CONCEPTS[concept.key];
@@ -180,8 +183,8 @@ function EduCard() {
   return (
     <div className="edu-card" key={concept.at}>
       <div className="edu-head"><span className="edu-tag">지금 일어나는 일 · {SDAIL[concept.sdail].name}</span><button className="x" aria-label="닫기" onClick={() => setHidden(concept.at)}>×</button></div>
-      <div className="edu-title">{c.title}</div>
-      <div className="edu-body">{c.body}</div>
+      <div className="edu-title">{withAgentNames(c.title)}</div>
+      <div className="edu-body">{withAgentNames(c.body)}</div>
     </div>
   );
 }

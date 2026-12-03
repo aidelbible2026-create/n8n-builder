@@ -1,5 +1,5 @@
 import type { AgentId, EventType, LocationId, OfficeEvent, PlanSubtask, ProjectPlan, TaskStatus, TokenUsage } from '../shared/types';
-import { AGENTS, TOOL_LABEL_KO } from '../shared/agents';
+import { AGENTS, TOOL_LABEL_KO, systemPromptFor } from '../shared/agents';
 import { budgetEnforced, config, endpointIsMock } from './config';
 import { audit, db, newId, nowIso, readArtifact, saveArtifact } from './db';
 import { BudgetExceededError, callClaude, describeError, type CallResult } from './llm';
@@ -266,7 +266,7 @@ export class LiveRun {
     const planT0 = Date.now();
     const skills = listSkills().map((s) => `- ${s.name}: ${s.title} (${s.permissions.join('/')})`).join('\n');
     const user = `[대표 업무 지시]\n${this.instruction}\n\n[사용 가능한 스킬]\n${skills}\n\n[메모리]\n${memoryContext('ATLAS', null)}\n\n[제약]\n- 하위 업무는 최대 ${config.maxSubtasks}개, 담당자는 LUMI/NOAH/CODE/PIXEL/ATLAS 중에서만 지정(CHECK 검증은 시스템이 자동 수행).\n- 업무에 필요한 직원만 배정. 선행 결과가 필요한 경우 depends_on에 id를 넣는다.\n- 여러 직원의 의견 조율이 꼭 필요할 때만 needs_meeting=true (참석자 2~4명).\n- 지시 자체가 모호하면 합리적 가정을 problem_statement에 적는다.`;
-    const r = await this.llm('ATLAS', 'heavy', '업무 계획 수립 (STRUCTURE·DESIGN)', AGENTS.ATLAS.systemPrompt, user, { schema: PLAN_SCHEMA });
+    const r = await this.llm('ATLAS', 'heavy', '업무 계획 수립 (STRUCTURE·DESIGN)', systemPromptFor('ATLAS'), user, { schema: PLAN_SCHEMA });
     const plan = sanitizePlan(r.json as ProjectPlan);
     this.plan = plan;
     db.prepare('UPDATE runs SET plan_json = ? WHERE id = ?').run(JSON.stringify(plan), this.id);
@@ -303,14 +303,14 @@ export class LiveRun {
     for (let round = 0; round < config.maxMeetingRounds; round++) {
       for (const a of participants) {
         const user = `[회의 안건]\n${p.meeting_agenda}\n\n[프로젝트 목표]\n${p.goal}\n\n[지금까지의 발언]\n${transcript.map((t) => `${t.agent}: ${t.text}`).join('\n') || '(첫 발언)'}${this.directivesFor(a)}\n\n당신(${a}, ${AGENTS[a].titleKo})의 전문 관점에서 의견을 2~3문장(200자 이내)으로 말하라. 앞 발언과 다른 새로운 근거나 대안을 제시하고, 동의/반대를 분명히 하라. 인사말 없이 본론만.`;
-        const r = await this.llm(a, 'standard', '회의 발언', AGENTS[a].systemPrompt, user, { effort: 'low', maxTokens: 2000 });
+        const r = await this.llm(a, 'standard', '회의 발언', systemPromptFor(a), user, { effort: 'low', maxTokens: 2000 });
         const text = r.text.trim().slice(0, 400);
         transcript.push({ agent: a, text });
         this.emit({ event_type: 'AGENT_MESSAGE', agent_id: a, current_action: '회의 발언', target_location: 'MEETING_ROOM', data: { text, channel: 'meeting', agenda: p.meeting_agenda } });
         await this.pace(2500);
       }
     }
-    const r = await this.llm('ATLAS', 'standard', '회의 합의 사항 정리', AGENTS.ATLAS.systemPrompt, `[안건] ${p.meeting_agenda}\n[발언]\n${transcript.map((t) => `${t.agent}: ${t.text}`).join('\n')}\n\n합의 사항(decisions)과 후속 업무(followups)를 각각 3개 이내 짧은 문장으로 정리하라.`, { schema: DECISION_SCHEMA, effort: 'low', maxTokens: 2000 });
+    const r = await this.llm('ATLAS', 'standard', '회의 합의 사항 정리', systemPromptFor('ATLAS'), `[안건] ${p.meeting_agenda}\n[발언]\n${transcript.map((t) => `${t.agent}: ${t.text}`).join('\n')}\n\n합의 사항(decisions)과 후속 업무(followups)를 각각 3개 이내 짧은 문장으로 정리하라.`, { schema: DECISION_SCHEMA, effort: 'low', maxTokens: 2000 });
     const dec = r.json as { decisions: string[]; followups: string[] };
     this.meetingNotes = `[회의 합의 사항]\n${dec.decisions.map((d) => `- ${d}`).join('\n')}\n[후속 업무]\n${dec.followups.map((d) => `- ${d}`).join('\n')}`;
     const minutes = `# 회의록\n\n- 일시: ${nowIso()}\n- 참석: ${participants.join(', ')}\n- 안건: ${p.meeting_agenda}\n\n## 발언 (실제 에이전트 메시지)\n${transcript.map((t) => `- **${t.agent}**: ${t.text}`).join('\n')}\n\n## 합의 사항\n${dec.decisions.map((d) => `- ${d}`).join('\n')}\n\n## 후속 업무\n${dec.followups.map((d) => `- ${d}`).join('\n')}`;
@@ -382,7 +382,7 @@ export class LiveRun {
     const skill = s.skill_id ? getSkill(s.skill_id) : null;
     const skillText = skill ? `\n\n[적용 스킬: ${skill.title} v${skill.version}]\n절차: ${skill.procedure.join(' → ')}\n출력 형식: ${skill.output_format}\n품질 기준: ${skill.quality_criteria.join(', ')}` : '';
     const user = `[프로젝트 목표]\n${this.plan!.goal}\n\n[대표 원 지시]\n${this.instruction}\n\n[당신의 업무: ${s.id} ${s.title}]\n${s.instructions}\n기대 결과물: ${s.expected_output}${skillText}\n\n${this.meetingNotes ? this.meetingNotes + '\n\n' : ''}${depTexts.length ? `[선행 업무 결과물 — 다른 직원이 전달]\n${depTexts.join('\n\n')}\n\n` : ''}[메모리]\n${memoryContext(agent, this.id)}${this.directivesFor(agent)}${revising ? `\n\n[CHECK의 수정 요청]\n${feedback}\n\n[이전 버전]\n${this.outputs.get(s.id)?.text.slice(0, config.messageCharLimit * 2) ?? ''}\n\n수정 요청을 반영한 전체 수정본을 작성하라.` : ''}\n\n결과물 본문만 Markdown으로 작성하라.`;
-    const r = await this.llm(agent, 'standard', revising ? `수정본 작성: ${s.title}` : s.title, AGENTS[agent].systemPrompt, user, { taskId: s.id, webSearch: agent === 'LUMI' && config.enableWebSearch });
+    const r = await this.llm(agent, 'standard', revising ? `수정본 작성: ${s.title}` : s.title, systemPromptFor(agent), user, { taskId: s.id, webSearch: agent === 'LUMI' && config.enableWebSearch });
     let text = r.text.trim();
     // real local tool: JSON validation of n8n workflow designs
     if (agent === 'CODE') {
@@ -408,7 +408,7 @@ export class LiveRun {
     const reviewed = [...new Set(subs.map((s) => this.outputs.get(s.id)!.agent))];
     this.emit({ event_type: 'REVIEW_STARTED', agent_id: 'CHECK', current_action: `결과물 ${subs.length}건 품질 검증`, target_location: 'DESK_CHECK', task_status: 'review', target_agents: reviewed });
     const body = subs.map((s) => { const o = this.outputs.get(s.id)!; return `## [${s.id}] ${s.title} (담당 ${o.agent})\n기대 결과물: ${s.expected_output}\n\n${o.text.slice(0, config.messageCharLimit)}`; }).join('\n\n---\n\n');
-    const r = await this.llm('CHECK', 'heavy', '품질 검증 (사실·출처·논리·형식)', AGENTS.CHECK.systemPrompt, `[대표 원 지시]\n${this.instruction}\n\n[검증 대상 결과물]\n${body}\n\n[메모리]\n${memoryContext('CHECK', this.id)}\n\n각 결과물(subtask_id)에 대해 pass 또는 revise를 판정하라. revise는 심각한 문제에만 사용하고 fix_request를 구체적으로 써라.`, { schema: REVIEW_SCHEMA });
+    const r = await this.llm('CHECK', 'heavy', '품질 검증 (사실·출처·논리·형식)', systemPromptFor('CHECK'), `[대표 원 지시]\n${this.instruction}\n\n[검증 대상 결과물]\n${body}\n\n[메모리]\n${memoryContext('CHECK', this.id)}\n\n각 결과물(subtask_id)에 대해 pass 또는 revise를 판정하라. revise는 심각한 문제에만 사용하고 fix_request를 구체적으로 써라.`, { schema: REVIEW_SCHEMA });
     const rev = r.json as { overall_comment: string; items: { subtask_id: string; verdict: 'pass' | 'revise'; issues: string[]; fix_request: string }[] };
     const revs: string[] = [];
     let budget = config.maxRevisionsPerRun;
@@ -434,7 +434,7 @@ export class LiveRun {
   private async integratePhase(ceoFeedback?: string) {
     this.emit({ event_type: 'INTEGRATION_STARTED', agent_id: 'ATLAS', current_action: ceoFeedback ? '대표 피드백 반영 · 최종 보고서 재작성' : '결과물 통합 · 최종 보고서 작성', target_location: 'DESK_ATLAS' });
     const list = [...this.outputs.entries()].map(([id, o]) => `## [${id}] ${o.title} — ${o.agent} (artifact ${o.artifactId}, v${o.version})\n${o.text.slice(0, 1800)}`).join('\n\n');
-    const r = await this.llm('ATLAS', 'heavy', '최종 보고서 통합 (INTEGRATE)', AGENTS.ATLAS.systemPrompt, `[대표 원 지시]\n${this.instruction}\n\n[목표]\n${this.plan!.goal}\n\n[직원 결과물 요약 입력]\n${list}\n${ceoFeedback ? `\n[대표 반려 의견 — 반드시 반영]\n${ceoFeedback}\n` : ''}\n대표에게 올릴 최종 보고서를 작성하라: # 제목 / ## 요약(5줄) / ## 결과물 목록(담당·핵심 내용) / ## 품질 검증 결과 / ## 대표 결정이 필요한 사항 / ## 다음 단계. 외부 발송·게시·결제 등은 "승인 필요 작업"으로만 제안한다.`);
+    const r = await this.llm('ATLAS', 'heavy', '최종 보고서 통합 (INTEGRATE)', systemPromptFor('ATLAS'), `[대표 원 지시]\n${this.instruction}\n\n[목표]\n${this.plan!.goal}\n\n[직원 결과물 요약 입력]\n${list}\n${ceoFeedback ? `\n[대표 반려 의견 — 반드시 반영]\n${ceoFeedback}\n` : ''}\n대표에게 올릴 최종 보고서를 작성하라: # 제목 / ## 요약(5줄) / ## 결과물 목록(담당·핵심 내용) / ## 품질 검증 결과 / ## 대표 결정이 필요한 사항 / ## 다음 단계. 외부 발송·게시·결제 등은 "승인 필요 작업"으로만 제안한다.`);
     const a = this.saveTool('ATLAS', 'FINAL', '최종 보고서', r.text.trim());
     this.outputs.set('FINAL', { artifactId: a.id, text: r.text, agent: 'ATLAS', title: '최종 보고서', version: a.version });
     return a.id;

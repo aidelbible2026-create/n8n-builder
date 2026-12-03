@@ -4,6 +4,7 @@ import { SCENARIOS, buildFreeDemo } from '../../shared/scenarios';
 import type { World } from '../office3d/world';
 import type { Director } from '../office3d/director';
 import { useStore } from './store';
+import { syncNamesFromServer } from './names';
 
 /**
  * Client-side event hub. Exactly one source drives the office at a time:
@@ -46,8 +47,9 @@ class ClientEngine {
 
   private async checkHealth() {
     try {
-      const h = await api<{ liveAvailable: boolean; endpointIsMock?: boolean; models: { heavy: string; standard: string } }>('/api/health');
+      const h = await api<{ liveAvailable: boolean; endpointIsMock?: boolean; models: { heavy: string; standard: string }; agentNames?: Record<string, string> }>('/api/health');
       useStore.getState().set({ serverOnline: true, liveAvailable: h.liveAvailable, endpointIsMock: !!h.endpointIsMock, liveModels: h.models });
+      void syncNamesFromServer(h.agentNames);
     } catch {
       useStore.getState().set({ serverOnline: false, liveAvailable: false });
     }
