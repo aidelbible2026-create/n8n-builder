@@ -9,10 +9,11 @@
     "dev:server": "tsx watch server/index.ts",
     "dev:web": "vite",
     "build": "tsc --noEmit -p tsconfig.json && vite build",
-    "start": "NODE_ENV=production tsx server/index.ts",
+    "start": "tsx server/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "tsx tests/run-all.ts",
-    "mock-claude": "tsx tests/mock-claude-server.ts"
+    "mock-claude": "tsx tests/mock-claude-server.ts",
+    "test:browser": "tsx tests/browser-tests.ts"
   },
   "engines": {
     "node": ">=22.13"

@@ -8,6 +8,7 @@ const KIND_KO = { final_report: '최종 결과물 승인', budget: '예산 초�
 
 export function ApprovalModal() {
   const run = useStore((s) => s.run);
+  const mock = useStore((s) => s.endpointIsMock);
   const approvals = useStore((s) => s.approvals);
   const events = useStore((s) => s.events);
   const artifacts = useStore((s) => s.artifacts);
@@ -46,7 +47,7 @@ export function ApprovalModal() {
       <div className="modal">
         <div className="modal-head">
           <div>
-            <div className="modal-kind">{KIND_KO[pending.kind]} · {run!.mode === 'demo' ? 'DEMO 시뮬레이션' : 'LIVE'}</div>
+            <div className="modal-kind">{KIND_KO[pending.kind]} · {run!.mode === 'demo' ? 'DEMO 시뮬레이션' : mock ? 'LIVE · 모의 엔드포인트(실제 AI 아님)' : 'LIVE'}</div>
             <h2>{pending.title}</h2>
           </div>
           <button className="ghost" onClick={() => setMin(pending.id)}>사무실 보기 (나중에 결정)</button>

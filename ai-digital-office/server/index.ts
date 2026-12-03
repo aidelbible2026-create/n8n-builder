@@ -89,6 +89,7 @@ app.post('/api/runs/:id/directive', (req, res) => {
   const { agent, text } = req.body ?? {};
   if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: '지시 내용을 입력하세요.' });
   run.addDirective(AGENT_IDS.includes(agent) ? agent : null, text.trim());
+  audit('CEO', 'run.directive', run.id, `${AGENT_IDS.includes(agent) ? agent : 'ALL'}: ${text.trim().slice(0, 300)}`);
   res.json({ ok: true });
 });
 
@@ -97,6 +98,7 @@ app.post('/api/runs/:id/reassign', (req, res) => {
   const { subtaskId, agent } = req.body ?? {};
   if (!run || !AGENT_IDS.includes(agent)) return res.status(400).json({ error: '잘못된 요청' });
   const ok = run.reassignSubtask(subtaskId, agent as AgentId);
+  if (ok) audit('CEO', 'run.reassign', run.id, `${subtaskId} → ${agent}`);
   res.status(ok ? 200 : 409).json(ok ? { ok } : { error: '이미 시작되었거나 없는 하위 업무입니다.' });
 });
 
@@ -137,8 +139,19 @@ app.post('/api/approvals/:id', async (req, res) => {
 app.post('/api/external-actions', (req, res) => {
   const { kind, title, payload, runId } = req.body ?? {};
   if (!['n8n_create_workflow', 'notion_publish', 'webhook_post'].includes(kind)) return res.status(400).json({ error: '지원하지 않는 외부 작업' });
-  const id = `apr_ext_${Date.now().toString(36)}`;
-  db.prepare('INSERT INTO approvals (id, run_id, kind, title, detail, status, created_at, payload) VALUES (?,?,?,?,?,?,?,?)').run(id, runId ?? '', 'external_action', String(title ?? kind), `외부 작업: ${kind}`, 'pending', nowIso(), JSON.stringify({ ...payload, kind }));
+  let body: Record<string, unknown> = { ...(payload ?? {}) };
+  if (kind === 'n8n_create_workflow') {
+    // permission: only a workflow designed by CODE may be registered; the server extracts it from the stored artifact itself
+    const a = readArtifact(String(payload?.artifact_id ?? '')) as { agent_id: string; content: string } | null;
+    if (!a || a.agent_id !== 'CODE') return res.status(403).json({ error: 'n8n 워크플로 등록은 CODE(기술팀장)의 결과물로만 요청할 수 있습니다.' });
+    const m = a.content.match(/```json\s*([\s\S]*?)```/);
+    let wf: { nodes?: unknown; connections?: unknown } | null = null;
+    try { wf = m ? JSON.parse(m[1]) : null; } catch { wf = null; }
+    if (!wf || !Array.isArray(wf.nodes) || typeof wf.connections !== 'object' || wf.connections === null) return res.status(400).json({ error: '이 결과물에는 유효한 n8n 워크플로 JSON(nodes, connections)이 없습니다.' });
+    body = { artifact_id: payload.artifact_id, workflow: wf };
+  }
+  const id = `apr_ext_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  db.prepare('INSERT INTO approvals (id, run_id, kind, title, detail, status, created_at, payload) VALUES (?,?,?,?,?,?,?,?)').run(id, runId ?? '', 'external_action', String(title ?? kind), `외부 작업: ${kind}`, 'pending', nowIso(), JSON.stringify({ ...body, kind }));
   audit('CEO', 'external.requested', kind, String(title ?? ''));
   res.json({ approvalId: id });
 });

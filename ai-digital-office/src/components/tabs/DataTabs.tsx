@@ -18,7 +18,8 @@ const ALL_TOOLS = ['planner', 'web_search', 'artifact_store', 'memory', 'skill_l
 
 export function ToolsTab() {
   const online = useStore((s) => s.serverOnline);
-  const artifacts = useStore((s) => s.artifacts.filter((a) => a.mode === 'live'));
+  const allArtifacts = useStore((s) => s.artifacts);
+  const artifacts = useMemo(() => allArtifacts.filter((a) => a.mode === 'live'), [allArtifacts]);
   const [conns, setConns] = useState<Conn[]>([]);
   const [apprs, setApprs] = useState<Approval[]>([]);
   const [busy, setBusy] = useState(false);
@@ -31,9 +32,15 @@ export function ToolsTab() {
   const request = async () => {
     const a = artifacts.find((x) => x.id === ext.artifact);
     if (!a) { notify('LIVE 결과물을 선택하세요.'); return; }
-    const full = await api<{ content: string }>(`/api/artifacts/${a.id}`);
-    await api('/api/external-actions', { method: 'POST', body: JSON.stringify({ kind: ext.kind, title: `${ext.kind === 'notion_publish' ? 'Notion 게시' : 'Webhook 전송'}: ${a.title}`, runId: a.run_id, payload: ext.kind === 'notion_publish' ? { title: a.title, content: full.content } : { body: { title: a.title, content: full.content } } }) });
-    notify('승인 요청이 생성되었습니다. 아래에서 대표가 승인해야 실행됩니다.');
+    try {
+      if (ext.kind === 'n8n_create_workflow') {
+        await api('/api/external-actions', { method: 'POST', body: JSON.stringify({ kind: ext.kind, title: `n8n 워크플로 생성: ${a.title}`, runId: a.run_id, payload: { artifact_id: a.id } }) });
+      } else {
+        const full = await api<{ content: string }>(`/api/artifacts/${a.id}`);
+        await api('/api/external-actions', { method: 'POST', body: JSON.stringify({ kind: ext.kind, title: `${ext.kind === 'notion_publish' ? 'Notion 게시' : 'Webhook 전송'}: ${a.title}`, runId: a.run_id, payload: ext.kind === 'notion_publish' ? { title: a.title, content: full.content } : { body: { title: a.title, content: full.content } } }) });
+      }
+      notify('승인 요청이 생성되었습니다. 아래에서 대표가 승인해야 실행됩니다.');
+    } catch (e) { notify((e as Error).message); }
     load();
   };
   const decide = async (id: string, approved: boolean) => {
@@ -67,12 +74,13 @@ export function ToolsTab() {
         <thead><tr><th>도구</th>{AGENT_IDS.map((a) => <th key={a}>{a}</th>)}</tr></thead>
         <tbody>{ALL_TOOLS.map((t) => <tr key={t}><td>{TOOL_LABEL_KO[t] ?? t}</td>{AGENT_IDS.map((a) => <td key={a} className="c">{AGENTS[a].tools.includes(t) ? '●' : ''}</td>)}</tr>)}</tbody>
       </table>
-      <p className="note small">권한은 서버에서 강제됩니다. 예: 웹 검색은 LUMI만, n8n 워크플로 등록은 CODE만(대표 승인 후).</p>
+      <p className="note small">웹 검색은 LUMI의 호출에만 붙고, n8n 워크플로 등록은 CODE의 결과물로만 요청할 수 있습니다(서버에서 검사, 대표 승인 후 실행).</p>
       <h3>외부 작업 (승인 후 실행)</h3>
       <div className="card add-mem">
         <select value={ext.kind} onChange={(e) => setExt({ ...ext, kind: e.target.value })}>
           <option value="notion_publish">Notion에 결과물 게시</option>
           <option value="webhook_post">Webhook으로 결과물 전송</option>
+          <option value="n8n_create_workflow">n8n에 워크플로 생성 (CODE 결과물의 JSON · 비활성 상태로 등록)</option>
         </select>
         <select value={ext.artifact} onChange={(e) => setExt({ ...ext, artifact: e.target.value })}>
           <option value="">LIVE 결과물 선택…</option>

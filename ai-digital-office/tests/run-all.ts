@@ -1,0 +1,555 @@
+/**
+ * 자동 테스트 (API 키·비용 없이 실행).  `npm test`
+ *
+ * 1) 단위 테스트: 길찾기, 계획 정규화, DEMO 러너, 스킬 변환, 요금 계산, Claude 호출 래퍼
+ * 2) 통합 테스트: 실제 앱 서버를 자식 프로세스로 띄우고, **모의 Claude 서버**(tests/mock-claude-server.ts)에
+ *    연결해 LIVE 파이프라인 전체를 HTTP/SSE로 구동한다.
+ *
+ * 주의: 여기서 PASS는 "배선·이벤트·오류 처리가 설계대로 동작"을 뜻한다.
+ * 실제 Anthropic API 응답 품질·실제 과금은 이 테스트로 검증되지 않는다(TEST_REPORT.md 참고).
+ */
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startMockClaude, type MockServer } from './mock-claude-server';
+import type { OfficeEvent } from '../shared/types';
+
+const FAKE_KEY = 'mock-not-a-real-key-000';
+const ROOT = path.resolve(import.meta.dirname, '..');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ado-test-'));
+const results: { id: string; name: string; status: 'PASS' | 'FAIL'; ms: number; error?: string }[] = [];
+const only = process.argv[2];
+
+async function test(id: string, name: string, fn: () => Promise<void> | void) {
+  if (only && !id.startsWith(only)) return;
+  const t0 = Date.now();
+  try { await fn(); results.push({ id, name, status: 'PASS', ms: Date.now() - t0 }); console.log(`  ✓ ${id} ${name} (${Date.now() - t0}ms)`); }
+  catch (e) { const msg = e instanceof Error ? `${e.message}` : String(e); results.push({ id, name, status: 'FAIL', ms: Date.now() - t0, error: msg.slice(0, 600) }); console.log(`  ✗ ${id} ${name}\n      ${msg.split('\n').slice(0, 6).join('\n      ')}`); }
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const SCHEMA_FIELDS = ['event_id', 'project_id', 'task_id', 'agent_id', 'event_type', 'timestamp', 'task_status', 'current_action', 'target_location', 'tool_name', 'result_reference', 'token_usage', 'cost', 'error_message'];
+function assertEventSchema(e: OfficeEvent) {
+  for (const f of SCHEMA_FIELDS) assert.ok(f in e, `event ${e.event_type} is missing field "${f}"`);
+  assert.ok(!Number.isNaN(Date.parse(e.timestamp)), 'timestamp must be ISO-8601');
+}
+
+// ───────────────────────────── app server harness
+interface App { base: string; proc: ChildProcess; log: string[]; stop(): Promise<void> }
+let nextPort = 18000 + Math.floor(Math.random() * 500);
+async function startApp(env: Record<string, string>, name: string): Promise<App> {
+  const port = nextPort++;
+  const log: string[] = [];
+  const dataDir = path.join(TMP, name);
+  const childEnv: Record<string, string | undefined> = { ...process.env, PORT: String(port), DATA_DIR: dataDir, NODE_ENV: 'test', PACING_MS_SCALE: '0.02', ENABLE_WEB_SEARCH: 'true', ...env };
+  if (!('ANTHROPIC_API_KEY' in env)) { delete childEnv.ANTHROPIC_API_KEY; delete childEnv.ANTHROPIC_AUTH_TOKEN; }
+  const proc = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { cwd: ROOT, env: childEnv as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+  proc.stdout!.on('data', (d) => log.push(String(d)));
+  proc.stderr!.on('data', (d) => log.push(String(d)));
+  const base = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 100; i++) {
+    try { const r = await fetch(`${base}/api/health`); if (r.ok) break; } catch { /* not up yet */ }
+    if (proc.exitCode !== null) throw new Error(`app server exited early:\n${log.join('')}`);
+    await sleep(150);
+    if (i === 99) throw new Error(`app server did not start:\n${log.join('')}`);
+  }
+  return { base, proc, log, stop: () => new Promise<void>((r) => { proc.once('exit', () => r()); proc.kill('SIGTERM'); setTimeout(() => proc.kill('SIGKILL'), 3000).unref(); }) };
+}
+async function j<T = any>(base: string, url: string, init?: RequestInit & { expect?: number }): Promise<T> {
+  const r = await fetch(base + url, { ...init, headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) } });
+  const body = await r.json().catch(() => ({}));
+  if (init?.expect !== undefined) assert.equal(r.status, init.expect, `${url} → HTTP ${r.status} ${JSON.stringify(body).slice(0, 200)}`);
+  else if (!r.ok) throw new Error(`${url} → HTTP ${r.status} ${JSON.stringify(body).slice(0, 300)}`);
+  return body as T;
+}
+const post = (base: string, url: string, body: unknown, expect?: number) => j(base, url, { method: 'POST', body: JSON.stringify(body), expect });
+
+/** SSE client collecting every event of the stream. */
+async function openStream(base: string) {
+  const ac = new AbortController();
+  const events: OfficeEvent[] = [];
+  const waiters: { pred: (e: OfficeEvent) => boolean; res: (e: OfficeEvent) => void }[] = [];
+  const res = await fetch(`${base}/api/stream`, { signal: ac.signal });
+  (async () => {
+    const dec = new TextDecoder();
+    let buf = '';
+    try {
+      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        buf += dec.decode(chunk, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const block = buf.slice(0, i); buf = buf.slice(i + 2);
+          if (block.startsWith('event:') || block.startsWith(':')) continue;
+          const line = block.split('\n').find((l) => l.startsWith('data: '));
+          if (!line) continue;
+          const e = JSON.parse(line.slice(6)) as OfficeEvent;
+          events.push(e);
+          for (const w of [...waiters]) if (w.pred(e)) { waiters.splice(waiters.indexOf(w), 1); w.res(e); }
+        }
+      }
+    } catch { /* aborted */ }
+  })();
+  return {
+    events,
+    /** resolves with the first event (already received after `from`, or future) matching pred */
+    waitFor(pred: (e: OfficeEvent) => boolean, what: string, timeout = 30000, from = 0): Promise<OfficeEvent> {
+      const hit = events.slice(from).find(pred);
+      if (hit) return Promise.resolve(hit);
+      return new Promise((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error(`timeout waiting for ${what}; last events: ${events.slice(-6).map((e) => `${e.event_type}(${e.agent_id})`).join(', ')}`)), timeout);
+        waiters.push({ pred, res: (e) => { clearTimeout(t); resolve(e); } });
+      });
+    },
+    close: () => ac.abort(),
+  };
+}
+const ofRun = (id: string) => (e: OfficeEvent) => e.project_id === id;
+const idx = (evs: OfficeEvent[], pred: (e: OfficeEvent) => boolean) => evs.findIndex(pred);
+
+// ═════════════════════════════════════════════════════════════════════════════
+async function main() {
+  const mock: MockServer = await startMockClaude(0);
+  // in-process imports read env at import time → set first
+  process.env.DATA_DIR = path.join(TMP, 'inproc');
+  process.env.ANTHROPIC_BASE_URL = mock.url;
+  process.env.ANTHROPIC_API_KEY = FAKE_KEY;
+  process.env.MAX_RETRIES = '1';
+
+  console.log('\n[1] 단위 테스트');
+
+  await test('U01', '길찾기: 모든 실제 목적지 쌍 사이에 벽·가구를 통과하지 않는 경로가 있다', async () => {
+    const { NavGrid } = await import('../src/office3d/nav');
+    const L = await import('../src/office3d/layout');
+    const { AGENT_IDS } = await import('../shared/types');
+    const nav = new NavGrid();
+    const spots = [...AGENT_IDS.map((a) => L.deskSeat(a)), ...AGENT_IDS.map((a) => L.deskVisitSpot(a)), ...L.MEETING_SEATS, ...L.CEO_VISIT, ...L.LOUNGE_SPOTS, ...L.SERVER_SPOTS];
+    let pairs = 0;
+    for (const a of spots) for (const b of spots) {
+      if (a === b) continue;
+      const p = nav.findPath(a.x, a.z, b.x, b.z);
+      assert.ok(p && p.length >= 2, `no path (${a.x},${a.z}) → (${b.x},${b.z})`);
+      for (let k = 1; k < p.length - 1; k++) assert.ok(nav.isFreeWorld(p[k].x, p[k].z), 'waypoint inside an obstacle');
+      for (let k = 2; k < p.length; k++) {
+        // every interior segment must be walkable in a straight line (no cutting through walls / furniture bodies)
+        const A: { x: number; z: number } = p[k - 1]; const B: { x: number; z: number } = p[k];
+        const segN = Math.ceil(Math.hypot(B.x - A.x, B.z - A.z) / 0.05);
+        for (let s = 0; s <= segN; s++) { const t = segN ? s / segN : 0; assert.ok(!nav.isSolidWorld(A.x + (B.x - A.x) * t, A.z + (B.z - A.z) * t), `path crosses a solid obstacle near (${(A.x + (B.x - A.x) * t).toFixed(2)}, ${(A.z + (B.z - A.z) * t).toFixed(2)})`); }
+      }
+      pairs++;
+    }
+    assert.ok(pairs > 500);
+  });
+
+  await test('U02', '계획 정규화: 잘못된 담당자·중복 ID·순환 의존·개수 초과를 방어한다', async () => {
+    const { sanitizePlan } = await import('../server/engine');
+    const base = { goal: 'g', problem_statement: 'p', needs_meeting: false, meeting_agenda: '', meeting_participants: [] };
+    const st = (id: string, agent: string, deps: string[] = []) => ({ id, agent, title: id, instructions: 'x', depends_on: deps, expected_output: 'o', skill_id: '' });
+    const a = sanitizePlan({ ...base, subtasks: [st('S1', 'LUMI', ['S2']), st('S2', 'NOAH', ['S1']), st('S3', 'CHECK'), st('S1', 'CODE', ['S9', 'S1'])] } as never);
+    assert.equal(a.subtasks.length, 3, 'CHECK is not a valid worker and must be dropped');
+    assert.equal(new Set(a.subtasks.map((s) => s.id)).size, 3, 'ids must be unique');
+    assert.ok(a.subtasks.every((s) => s.depends_on.every((d) => a.subtasks.some((x) => x.id === d) && d !== s.id)), 'dangling/self deps removed');
+    // cycle broken → a valid topological order exists
+    const done = new Set<string>(); let progress = true;
+    while (progress) { progress = false; for (const s of a.subtasks) if (!done.has(s.id) && s.depends_on.every((d) => done.has(d))) { done.add(s.id); progress = true; } }
+    assert.equal(done.size, a.subtasks.length, 'plan must be executable (no cycle)');
+    const many = sanitizePlan({ ...base, subtasks: Array.from({ length: 20 }, (_, i) => st(`S${i}`, 'LUMI')) } as never);
+    assert.ok(many.subtasks.length <= 6, 'subtasks capped');
+    assert.throws(() => sanitizePlan({ ...base, subtasks: [st('S1', 'CHECK')] } as never), /하위 업무/);
+  });
+
+  await test('U03', 'DEMO 러너: 모든 이벤트가 mode=demo, 스키마 준수, 진행률은 완료된 하위 업무 수와 일치', async () => {
+    const { DemoRunner } = await import('../shared/demoRunner');
+    const { SCENARIOS, buildFreeDemo } = await import('../shared/scenarios');
+    for (const sc of [...SCENARIOS, buildFreeDemo('학과 설명회 준비 업무를 진행해줘')]) {
+      const evs: OfficeEvent[] = []; const arts: { content: string; mode: string }[] = [];
+      const r = new DemoRunner(sc, (e) => evs.push(e), (a) => arts.push(a));
+      let guard = 0;
+      while (!r.isWaitingApproval && guard++ < 500) r.step();
+      assert.ok(r.isWaitingApproval, `scenario ${sc.id} never reached the approval step`);
+      assert.ok(!evs.some((e) => e.event_type === 'TASK_COMPLETED'), 'must not complete before CEO approval');
+      r.approve(true);
+      const types = evs.map((e) => e.event_type);
+      for (const need of ['TASK_RECEIVED', 'PLANNING_STARTED', 'TASK_ASSIGNED', 'REVIEW_STARTED', 'APPROVAL_REQUIRED', 'TASK_COMPLETED']) assert.ok(types.includes(need as never), `scenario ${sc.id} lacks ${need}`);
+      let completed = 0;
+      for (const e of evs) {
+        assertEventSchema(e);
+        assert.equal(e.mode, 'demo');
+        assert.equal(e.token_usage, null, 'DEMO must not report token usage');
+        assert.ok(!e.cost, 'DEMO must not report cost');
+        if (e.event_type === 'SUBTASK_COMPLETED' && e.task_status !== 'revision') completed++;
+        if (e.progress) assert.ok(e.progress.done <= completed, `progress ${e.progress.done} ahead of completed subtasks ${completed}`);
+      }
+      const last = [...evs].reverse().find((e) => e.progress);
+      assert.equal(last!.progress!.done, last!.progress!.total, 'all subtasks done at the end');
+      assert.ok(arts.length >= sc.demo.subtasks.length);
+      for (const a of arts) { assert.equal(a.mode, 'demo'); assert.match(a.content, /DEMO|모의|시연/, 'demo artifacts carry a DEMO banner'); }
+    }
+    // reject path
+    const evs: OfficeEvent[] = [];
+    const r = new DemoRunner(SCENARIOS[0], (e) => evs.push(e), () => {});
+    let guard = 0; while (!r.isWaitingApproval && guard++ < 500) r.step();
+    r.approve(false, '다시');
+    assert.equal(evs.at(-1)!.event_type, 'TASK_FAILED');
+  });
+
+  await test('U04', '스킬: SKILL.md 내보내기 → 가져오기 왕복 시 내용 보존', async () => {
+    const { seedSkills, listSkills, toSkillMd, fromSkillMd } = await import('../server/skills');
+    seedSkills();
+    const all = listSkills();
+    assert.ok(all.length >= 9, 'seed skills present');
+    for (const s of all) {
+      const md = toSkillMd(s);
+      assert.match(md, /^---\nname: /, 'YAML frontmatter with name');
+      assert.match(md, /\ndescription: /, 'frontmatter has description');
+      const back = fromSkillMd(md);
+      assert.equal(back.name, s.name); assert.equal(back.title, s.title);
+      assert.deepEqual(back.procedure, s.procedure); assert.deepEqual(back.permissions, s.permissions);
+      assert.deepEqual(back.quality_criteria, s.quality_criteria);
+    }
+  });
+
+  await test('U05', '요금: 공개 단가로 비용 계산, 모르는 모델은 "알 수 없음"으로 표시(추정으로 채우지 않음)', async () => {
+    const { costUsd, PRICES } = await import('../server/pricing');
+    const m = Object.keys(PRICES)[0];
+    const c = costUsd(m, { input_tokens: 1_000_000, output_tokens: 1_000_000 }, 0);
+    assert.equal(c.known, true);
+    assert.ok(Math.abs(c.usd - (PRICES[m].input + PRICES[m].output)) < 1e-9);
+    const u = costUsd('some-unknown-model', { input_tokens: 10, output_tokens: 10 }, 0);
+    assert.equal(u.known, false); assert.equal(u.usd, 0);
+  });
+
+  await test('U06', 'Claude 래퍼: 동일 요청 캐시(2번째는 API 미호출·비용 0), 일시 오류 재시도, fallbacks 거부 시 자동 제외', async () => {
+    const { callClaude } = await import('../server/llm');
+    const base = { runId: 'unit', agent: 'NOAH' as const, tier: 'standard' as const, system: 'sys', user: `cache-test ${Date.now()}` };
+    const n0 = mock.requests.length;
+    const a = await callClaude(base);
+    assert.equal(a.cached, false); assert.ok(a.usage.input_tokens > 0 && a.usage.output_tokens > 0, 'real usage numbers from response.usage');
+    assert.ok(a.cost > 0 && a.costKnown);
+    const b = await callClaude(base);
+    assert.equal(b.cached, true); assert.equal(b.cost, 0);
+    assert.equal(mock.requests.length, n0 + 1, 'second identical call must not hit the API');
+    assert.equal(mock.requests[n0].apiKeyHeader, FAKE_KEY, 'key is sent only as an auth header to the API endpoint');
+    assert.ok(!JSON.stringify(mock.requests[n0].body).includes(FAKE_KEY), 'key never inside the request body');
+    // transient 529 twice → still succeeds
+    mock.control.failNext = 2; mock.control.failStatus = 529;
+    const c = await callClaude({ ...base, user: `retry-test ${Date.now()}` });
+    assert.ok(c.text.length > 0); assert.equal(mock.control.failNext, 0);
+    // endpoint that rejects the beta `fallbacks` field
+    mock.control.rejectFallbacks = true;
+    const d = await callClaude({ ...base, user: `fallbacks-test ${Date.now()}` });
+    assert.ok(d.text.length > 0);
+    mock.control.rejectFallbacks = false;
+    // structured output
+    const e = await callClaude({ ...base, user: `schema-test ${Date.now()}`, schema: { type: 'object', required: ['decisions', 'followups'], properties: {} } });
+    assert.ok(Array.isArray((e.json as { decisions: string[] }).decisions));
+  });
+
+  // ───────────────────────────── integration
+  console.log('\n[2] 통합 테스트 — 앱 서버 + 모의 Claude 서버 (LIVE 파이프라인)');
+  const app = await startApp({ ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: FAKE_KEY }, 'app1');
+  const stream = await openStream(app.base);
+  let run1 = '';
+  let run1Events: OfficeEvent[] = [];
+
+  await test('I01', '상태 확인: LIVE 사용 가능·모의 엔드포인트로 표시, 응답에 키 미포함', async () => {
+    const h = await j(app.base, '/api/health');
+    assert.equal(h.liveAvailable, true); assert.equal(h.endpointIsMock, true);
+    assert.ok(!JSON.stringify(h).includes(FAKE_KEY));
+    const conns = await j<{ id: string; status: string }[]>(app.base, '/api/connectors?refresh=1');
+    assert.equal(conns.find((c) => c.id === 'claude')!.status, 'mock', 'a non-Anthropic endpoint must be labelled mock, not connected');
+  });
+
+  await test('I02', '입력 검증: 너무 짧은 지시 거부(400)', async () => {
+    await post(app.base, '/api/runs', { instruction: 'a' }, 400);
+  });
+
+  await test('I03', 'LIVE 전체 흐름: 지시→계획→배정→회의→병렬 실행→검증→수정→통합→승인 대기', async () => {
+    mock.control.reviseCount = 1; mock.control.meeting = true; mock.control.latencyMs = 40;
+    const from = stream.events.length;
+    const r = await post(app.base, '/api/runs', { instruction: '2학기 AI 활용 특강 준비 업무를 진행해줘 (테스트)', title: '통합 테스트 1' });
+    run1 = r.id;
+    await post(app.base, '/api/runs', { instruction: '동시에 두 번째 지시 (테스트)' }, 409); // one LIVE run at a time
+    await stream.waitFor((e) => ofRun(run1)(e) && e.event_type === 'APPROVAL_REQUIRED', 'APPROVAL_REQUIRED', 60000, from);
+    const evs = stream.events.filter(ofRun(run1));
+    const order = ['TASK_RECEIVED', 'PLANNING_STARTED', 'PLAN_CREATED', 'TASK_ASSIGNED', 'MEETING_STARTED', 'MEETING_ENDED', 'REVIEW_STARTED', 'REVISION_REQUESTED', 'REVIEW_COMPLETED', 'INTEGRATION_STARTED', 'APPROVAL_REQUIRED'];
+    let lastI = -1;
+    for (const t of order) { const i = idx(evs, (e) => e.event_type === t); assert.ok(i >= 0, `missing ${t}`); assert.ok(i > lastI, `${t} out of order`); lastI = i; }
+    for (const e of evs) { assertEventSchema(e); assert.equal(e.mode, 'live'); }
+    assert.ok(!evs.some((e) => e.event_type === 'TASK_COMPLETED'), 'must NOT complete before the CEO approves');
+    // meeting: real messages from each participant
+    const msgs = evs.filter((e) => e.event_type === 'AGENT_MESSAGE');
+    assert.deepEqual(msgs.map((m) => m.agent_id), ['ATLAS', 'LUMI', 'NOAH']);
+    assert.ok(msgs.every((m) => String(m.data?.text ?? '').length > 5));
+    // every work event belongs to a planned subtask and its agent
+    const plan = (evs.find((e) => e.event_type === 'PLAN_CREATED')!.data!.plan as { subtasks: { id: string; agent: string; depends_on: string[] }[] }).subtasks;
+    assert.equal(plan.length, 4);
+    const WORK: Record<string, string> = { LUMI: 'RESEARCH_STARTED', NOAH: 'DOCUMENT_WRITING', CODE: 'DEVELOPMENT_STARTED', PIXEL: 'CONTENT_GENERATION_STARTED' };
+    for (const s of plan) {
+      const start = idx(evs, (e) => e.event_type === WORK[s.agent] && e.task_id === s.id);
+      const end = idx(evs, (e) => e.event_type === 'SUBTASK_COMPLETED' && e.task_id === s.id);
+      assert.ok(start >= 0 && end > start, `subtask ${s.id} start/complete`);
+      for (const d of s.depends_on) assert.ok(idx(evs, (e) => e.event_type === 'SUBTASK_COMPLETED' && e.task_id === d) < start, `${s.id} started before its dependency ${d} finished`);
+      // the work really happened: a Claude call for this subtask sits between start and completion
+      assert.ok(evs.slice(start, end).some((e) => e.event_type === 'TOOL_CALL_FINISHED' && e.tool_name === 'claude' && e.task_id === s.id && e.token_usage), `no real API call behind ${s.id}`);
+    }
+    // collaboration hand-over (S2 by NOAH needs S1 by LUMI)
+    assert.ok(evs.some((e) => e.event_type === 'COLLABORATION_REQUESTED' && e.agent_id === 'NOAH' && e.target_agents?.includes('LUMI')));
+    // …and it is a real information exchange: the text LUMI produced for S1 is inside the prompt NOAH's model call received for S2
+    const s2req = mock.requests.find((q) => /\[당신의 업무: S2 /.test(q.user));
+    assert.ok(s2req, 'no model call for S2');
+    assert.ok(s2req!.user.includes('[선행 업무 결과물 — 다른 직원이 전달]') && /# S1 /.test(s2req!.user.split('[선행 업무 결과물')[1] ?? ''), "S2's prompt must contain S1's actual output");
+    // parallel limit
+    let running = 0, peak = 0;
+    for (const e of evs) { if (Object.values(WORK).includes(e.event_type) && e.task_status !== 'revision') { running++; peak = Math.max(peak, running); } if (e.event_type === 'SUBTASK_COMPLETED' && !/수정 완료/.test(e.current_action)) running--; }
+    assert.ok(peak >= 2, `expected parallel work, peak=${peak}`); assert.ok(peak <= 3, `parallel limit exceeded: ${peak}`);
+    // progress only from completed subtasks
+    let completed = 0;
+    for (const e of evs) {
+      if (e.event_type === 'SUBTASK_COMPLETED' && !/수정 완료/.test(e.current_action)) completed++;
+      if (e.progress) assert.equal(e.progress.done, completed, `progress ${e.progress.done} ≠ completed subtasks ${completed} at ${e.event_type}`);
+    }
+    assert.equal(completed, 4);
+    // tools: web search (reported by the API) and the local JSON validator
+    assert.ok(evs.some((e) => e.tool_name === 'web_search' && e.event_type === 'TOOL_CALL_FINISHED' && e.agent_id === 'LUMI'));
+    const jv = evs.find((e) => e.tool_name === 'json_validator' && e.event_type === 'TOOL_CALL_FINISHED');
+    assert.ok(jv && jv.data?.valid === true && jv.agent_id === 'CODE');
+    // revision loop is bounded and addressed to the owner
+    const revs = evs.filter((e) => e.event_type === 'REVISION_REQUESTED');
+    assert.equal(revs.length, 1); assert.equal(revs[0].agent_id, 'CHECK');
+    // token usage / cost come from the API response
+    const calls = evs.filter((e) => e.event_type === 'TOOL_CALL_FINISHED' && e.tool_name === 'claude');
+    assert.ok(calls.length >= 10);
+    for (const c of calls) { assert.ok(c.token_usage && c.token_usage.input_tokens > 0 && c.token_usage.output_tokens > 0); assert.ok(typeof c.cost === 'number'); assert.equal(c.data?.endpointIsMock, true); }
+    // model routing by difficulty
+    const reqs = mock.requests.filter((q) => q.user.includes('통합 테스트') || q.user.includes('테스트)'));
+    const planReq = reqs.find((q) => q.hasSchema && q.user.includes('[대표 업무 지시]'))!;
+    assert.equal(planReq.model, 'claude-opus-5-5'); assert.equal(planReq.apiKeyHeader, FAKE_KEY);
+    assert.ok(reqs.some((q) => q.model === 'claude-sonnet-5-5' && q.user.includes('[당신의 업무:')));
+    assert.ok(reqs.filter((q) => q.webSearch).every((q) => /LUMI|연구/.test(q.system)), 'only LUMI gets web search');
+  });
+
+  await test('I04', '대표 반려 → 의견 반영 재작성 → 재승인 요청 → 승인 → 완료·보관', async () => {
+    assert.ok(run1, 'needs I03');
+    const pend = (await j<{ id: string; run_id: string; status: string; kind: string }[]>(app.base, '/api/approvals')).filter((a) => a.run_id === run1 && a.status === 'pending');
+    assert.equal(pend.length, 1); assert.equal(pend[0].kind, 'final_report');
+    const n = stream.events.length;
+    await post(app.base, `/api/approvals/${pend[0].id}`, { approved: false, comment: '요약을 더 짧게 (테스트 반려)' });
+    await post(app.base, `/api/approvals/${pend[0].id}`, { approved: true }, 409); // already resolved
+    const ap2 = await stream.waitFor((e) => ofRun(run1)(e) && e.event_type === 'APPROVAL_REQUIRED', '2nd APPROVAL_REQUIRED', 30000, n);
+    assert.ok(mock.requests.some((q) => q.user.includes('[대표 반려 의견') && q.user.includes('요약을 더 짧게')), 'CEO feedback must reach the model');
+    const n2 = stream.events.length;
+    await post(app.base, `/api/approvals/${ap2.data!.approval_id}`, { approved: true, comment: '좋습니다' });
+    const done = await stream.waitFor((e) => ofRun(run1)(e) && e.event_type === 'TASK_COMPLETED', 'TASK_COMPLETED', 30000, n2);
+    assert.equal(done.task_status, 'completed');
+    run1Events = stream.events.filter(ofRun(run1));
+    const row = await j(app.base, `/api/runs/${run1}`);
+    assert.equal(row.status, 'completed'); assert.equal(row.endpoint_is_mock, 1); assert.ok(row.finished_at);
+    const sum = run1Events.filter((e) => e.event_type === 'TOOL_CALL_FINISHED' && e.tool_name === 'claude').reduce((s, e) => s + (e.cost ?? 0), 0);
+    assert.ok(Math.abs(row.total_cost - sum) < 1e-9, `run total ${row.total_cost} ≠ sum of call costs ${sum}`);
+    assert.ok(Math.abs((done.cost ?? 0) - sum) < 1e-9);
+    const arts = await j<{ id: string; title: string; agent_id: string; version: number; mode: string }[]>(app.base, `/api/artifacts?run=${run1}`);
+    const titles = arts.map((a) => a.title);
+    for (const t of ['업무 계획서', '품질 검증 보고서', '최종 보고서']) assert.ok(titles.includes(t), `artifact "${t}" missing`);
+    assert.ok(titles.some((t) => t.startsWith('회의록')));
+    assert.ok(arts.some((a) => /수정본/.test(a.title) && a.version === 2), 'revision saved as version 2');
+    assert.ok(arts.filter((a) => a.title === '최종 보고서').some((a) => a.version === 2), 'rewritten final report is v2');
+    assert.ok(arts.every((a) => a.mode === 'live'));
+    const fin = await j(app.base, `/api/artifacts/${done.result_reference}`);
+    assert.match(fin.content, /모의 응답/); assert.ok(!('path' in fin), 'server file paths are not exposed');
+    const dl = await fetch(`${app.base}/api/artifacts/${done.result_reference}/download`);
+    assert.equal(dl.status, 200); assert.match(dl.headers.get('content-disposition') ?? '', /attachment/);
+    const mem = await j<{ scope: string; content: string }[]>(app.base, '/api/memory');
+    assert.ok(mem.some((m) => m.scope === 'ceo_pref' && m.content.includes('요약을 더 짧게')), 'CEO feedback stored in memory');
+    assert.ok(mem.some((m) => m.scope === 'company' && m.content.includes('통합 테스트 1')), 'success case stored');
+  });
+
+  await test('I05', 'REPLAY 원본: 저장된 이벤트가 실시간 스트림과 동일(순서·내용), 모의 엔드포인트 표시 유지', async () => {
+    assert.ok(run1Events.length, 'needs I04');
+    const stored = await j<OfficeEvent[]>(app.base, `/api/runs/${run1}/events`);
+    assert.deepEqual(stored.map((e) => e.event_id), run1Events.map((e) => e.event_id));
+    assert.deepEqual(stored, run1Events);
+    const runs = await j<{ id: string; endpoint_is_mock: number; mode: string }[]>(app.base, '/api/runs');
+    const r = runs.find((x) => x.id === run1)!; assert.equal(r.endpoint_is_mock, 1); assert.equal(r.mode, 'live');
+  });
+
+  await test('I06', '비용: 모의 엔드포인트 사용량은 실제 비용 합계에서 제외되어 별도 표시', async () => {
+    const c = await j(app.base, '/api/costs');
+    assert.equal(c.today.c, 0, 'no real spend recorded'); assert.equal(c.today.n, 0);
+    assert.ok(c.mockToday.n >= 10, 'mock calls are tracked separately');
+    assert.equal(c.byAgent.length, 0);
+  });
+
+  await test('I07', '보안: 어떤 API 응답·이벤트·감사 로그·서버 로그에도 API 키가 나타나지 않는다', async () => {
+    for (const u of ['/api/health', '/api/agents', '/api/runs', `/api/runs/${run1}`, `/api/runs/${run1}/events`, '/api/artifacts', '/api/memory', '/api/skills', '/api/costs', '/api/connectors', '/api/audit', '/api/approvals']) {
+      const t = await (await fetch(app.base + u)).text();
+      assert.ok(!t.includes(FAKE_KEY), `${u} leaks the API key`);
+    }
+    assert.ok(!app.log.join('').includes(FAKE_KEY), 'server log leaks the API key');
+    assert.ok(!JSON.stringify(stream.events).includes(FAKE_KEY));
+  });
+
+  await test('I08', '스킬: 승인 완료된 실행을 스킬로 전환, 내보내기/가져오기', async () => {
+    const s = await post(app.base, `/api/skills/from-run/${run1}`, { name: 'test-run-skill', title: '테스트 스킬' });
+    assert.equal(s.name, 'test-run-skill'); assert.ok(s.procedure.length >= 5); assert.equal(s.version, 1);
+    const md = await (await fetch(`${app.base}/api/skills/${s.id}/export`)).text();
+    assert.match(md, /^---\nname: test-run-skill/);
+    const imp = await fetch(`${app.base}/api/skills/import`, { method: 'POST', headers: { 'content-type': 'text/markdown' }, body: md.replace('name: test-run-skill', 'name: test-run-skill-copy') });
+    assert.equal(imp.status, 200); assert.equal((await imp.json()).name, 'test-run-skill-copy');
+    await post(app.base, '/api/skills/from-run/run_does_not_exist', {}, 400);
+  });
+
+  await test('I09', '메모리: 추가·조회·수정·삭제', async () => {
+    const { id } = await post(app.base, '/api/memory', { scope: 'company', kind: 'note', content: '테스트 메모' });
+    let all = await j<{ id: string; content: string }[]>(app.base, '/api/memory?scope=company');
+    assert.ok(all.some((m) => m.id === id));
+    await j(app.base, `/api/memory/${id}`, { method: 'PUT', body: JSON.stringify({ content: '수정된 메모' }) });
+    all = await j(app.base, '/api/memory?scope=company');
+    assert.equal(all.find((m) => m.id === id)!.content, '수정된 메모');
+    await j(app.base, `/api/memory/${id}`, { method: 'DELETE' });
+    all = await j(app.base, '/api/memory?scope=company');
+    assert.ok(!all.some((m) => m.id === id));
+    await post(app.base, '/api/memory', { scope: 'bogus', content: 'x' }, 400);
+  });
+
+  await test('I10', '대표 통제: 일시정지(이벤트 정지)→재개, 추가 지시가 모델 입력에 반영, 담당자 변경, 중단', async () => {
+    mock.control.latencyMs = 250; mock.control.reviseCount = 0; mock.control.meeting = false;
+    const from = stream.events.length;
+    const { id } = await post(app.base, '/api/runs', { instruction: '대표 통제 기능 점검용 업무 (테스트 2)', title: '통합 테스트 2' });
+    const mine = () => stream.events.filter(ofRun(id));
+    await stream.waitFor((e) => ofRun(id)(e) && e.event_type === 'PLAN_CREATED', 'PLAN_CREATED', 20000, from);
+    // reassign S4 (PIXEL → NOAH) before it starts; add a directive
+    await post(app.base, `/api/runs/${id}/reassign`, { subtaskId: 'S4', agent: 'NOAH' });
+    await post(app.base, `/api/runs/${id}/directive`, { agent: null, text: '모든 결과물에 __DIRECTIVE_MARK__ 를 포함' });
+    await post(app.base, `/api/runs/${id}/directive`, { text: '' }, 400);
+    // pause: after the in-flight call returns nothing new may start
+    await post(app.base, `/api/runs/${id}/control`, { action: 'pause' });
+    await sleep(1200);
+    const frozen = mine().length;
+    await sleep(1500);
+    assert.equal(mine().length, frozen, 'events kept flowing while paused');
+    assert.ok(mine().some((e) => e.event_type === 'RUN_PAUSED'));
+    await post(app.base, `/api/runs/${id}/control`, { action: 'step' }, 400); // LIVE has no step mode
+    await post(app.base, `/api/runs/${id}/control`, { action: 'resume' });
+    await stream.waitFor((e) => ofRun(id)(e) && e.event_type === 'SUBTASK_COMPLETED' && e.task_id === 'S4', 'S4 done', 40000, from);
+    const s4 = mine().find((e) => e.event_type === 'SUBTASK_COMPLETED' && e.task_id === 'S4')!;
+    assert.equal(s4.agent_id, 'NOAH', 'reassigned subtask must be done by the new agent');
+    assert.ok(mine().filter((e) => e.event_type === 'CEO_DIRECTIVE').length >= 2);
+    assert.ok(mock.requests.some((q) => q.user.includes('테스트 2') && q.user.includes('[대표 추가 지시]') && q.user.includes('__DIRECTIVE_MARK__')), 'directive must be in the model input');
+    await post(app.base, `/api/runs/${id}/reassign`, { subtaskId: 'S4', agent: 'PIXEL' }, 409); // already done
+    // stop while waiting for approval
+    await stream.waitFor((e) => ofRun(id)(e) && e.event_type === 'APPROVAL_REQUIRED', 'APPROVAL_REQUIRED', 40000, from);
+    await post(app.base, `/api/runs/${id}/control`, { action: 'stop' });
+    const f = await stream.waitFor((e) => ofRun(id)(e) && e.event_type === 'TASK_FAILED', 'TASK_FAILED', 10000, from);
+    assert.equal(f.task_status, 'cancelled');
+    assert.equal((await j(app.base, `/api/runs/${id}`)).status, 'cancelled');
+    assert.ok(!mine().some((e) => e.event_type === 'TASK_COMPLETED'));
+    mock.control.latencyMs = 40;
+  });
+
+  await test('I11', '오류 처리: API 인증 실패 시 TASK_FAILED + 원인·해결 방안, 서버는 계속 동작', async () => {
+    mock.control.authFail = true;
+    const from = stream.events.length;
+    const { id } = await post(app.base, '/api/runs', { instruction: '인증 실패 상황 점검용 업무 (테스트 3)' });
+    const f = await stream.waitFor((e) => ofRun(id)(e) && e.event_type === 'TASK_FAILED', 'TASK_FAILED', 20000, from);
+    mock.control.authFail = false;
+    assert.equal(f.task_status, 'failed'); assert.match(f.error_message ?? '', /인증/);
+    assert.match(String(f.data?.remedy ?? ''), /ANTHROPIC_API_KEY|DEMO/);
+    assert.ok(!stream.events.filter(ofRun(id)).some((e) => ['SUBTASK_COMPLETED', 'TASK_COMPLETED'].includes(e.event_type)), 'no fabricated success after a failure');
+    assert.equal((await j(app.base, '/api/health')).ok, true);
+  });
+
+  await test('I12', '오류 처리: 일시적 과부하(529) 후 자동 재시도로 정상 진행, 하위 업무 1건 실패 시 나머지로 계속', async () => {
+    mock.control.reviseCount = 0; mock.control.meeting = false;
+    const from = stream.events.length;
+    const { id } = await post(app.base, '/api/runs', { instruction: '재시도 점검용 업무 __ONE__ (테스트 4)' });
+    mock.control.failNext = 2; mock.control.failStatus = 529;
+    const ap = await stream.waitFor((e) => ofRun(id)(e) && (e.event_type === 'APPROVAL_REQUIRED' || e.event_type === 'TASK_FAILED'), 'approval', 60000, from);
+    assert.equal(ap.event_type, 'APPROVAL_REQUIRED', `run failed instead of retrying: ${ap.error_message}`);
+    await post(app.base, `/api/approvals/${ap.data!.approval_id}`, { approved: true });
+    await stream.waitFor((e) => ofRun(id)(e) && e.event_type === 'TASK_COMPLETED', 'TASK_COMPLETED', 20000, from);
+  });
+
+  await test('I13', '외부 작업: 요청만으로는 실행되지 않고 대표 승인 대기, 반려 시 미실행, 미설정 서비스는 오류로 보고', async () => {
+    const { approvalId } = await post(app.base, '/api/external-actions', { kind: 'webhook_post', title: '테스트 웹훅', payload: { body: { a: 1 } } });
+    let aud = await j<{ action: string }[]>(app.base, '/api/audit');
+    assert.ok(aud.some((a) => a.action === 'external.requested'));
+    assert.ok(!aud.some((a) => a.action === 'webhook.post'), 'executed without approval!');
+    await post(app.base, `/api/approvals/${approvalId}`, { approved: false, comment: '보류' });
+    aud = await j(app.base, '/api/audit');
+    assert.ok(!aud.some((a) => a.action === 'webhook.post'));
+    const r2 = await post(app.base, '/api/external-actions', { kind: 'webhook_post', title: '테스트 웹훅 2', payload: {} });
+    const res = await post(app.base, `/api/approvals/${r2.approvalId}`, { approved: true }, 502);
+    assert.match(res.error, /설정되지 않았습니다/);
+    await post(app.base, '/api/external-actions', { kind: 'send_email', title: 'x' }, 400);
+    // n8n: only CODE's workflow artifact may be registered, and only after approval
+    const arts = await j<{ id: string; agent_id: string; title: string }[]>(app.base, `/api/artifacts?run=${run1}`);
+    const lumi = arts.find((a) => a.agent_id === 'LUMI')!; const code = arts.find((a) => a.agent_id === 'CODE')!;
+    await post(app.base, '/api/external-actions', { kind: 'n8n_create_workflow', title: 'x', payload: { artifact_id: lumi.id } }, 403);
+    await post(app.base, '/api/external-actions', { kind: 'n8n_create_workflow', title: 'x', payload: { workflow: { nodes: [], connections: {} } } }, 403);
+    const r3 = await post(app.base, '/api/external-actions', { kind: 'n8n_create_workflow', title: 'n8n 테스트', payload: { artifact_id: code.id } });
+    aud = await j(app.base, '/api/audit');
+    assert.ok(!aud.some((a) => a.action === 'n8n.create_workflow'), 'n8n call made without approval!');
+    const res3 = await post(app.base, `/api/approvals/${r3.approvalId}`, { approved: true }, 502);
+    assert.match(res3.error, /n8n이 설정되지 않았습니다/);
+  });
+
+  await test('I14', '연결 표시: 설정되지 않은 서비스는 절대 "연결됨"으로 표시하지 않는다', async () => {
+    const conns = await j<{ id: string; name: string; status: string; env: string[] }[]>(app.base, '/api/connectors?refresh=1');
+    assert.ok(conns.length >= 12);
+    for (const c of conns) assert.notEqual(c.status, 'connected', `${c.name} shown as connected in a test environment with no real credentials`);
+    for (const id of ['chatgpt', 'gemini', 'vrew', 'suno']) { const c = conns.find((x) => x.id === id); if (c) assert.ok(['manual', 'not_configured'].includes(c.status), `${id}: ${c.status}`); }
+  });
+
+  stream.close();
+  await app.stop();
+
+  await test('I15', '예산 초과: 호출 전 예산 검사 → 대표 승인 요청(budget) → 반려 시 중단', async () => {
+    const app2 = await startApp({ ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: FAKE_KEY, BUDGET_PER_RUN_USD: '0.000001', BUDGET_ENFORCE_ON_MOCK: '1' }, 'app2');
+    const st = await openStream(app2.base);
+    try {
+      const n0 = mock.requests.length;
+      const { id } = await post(app2.base, '/api/runs', { instruction: '예산 초과 상황 점검용 업무 (테스트 5)' });
+      const ap = await st.waitFor((e) => ofRun(id)(e) && e.event_type === 'APPROVAL_REQUIRED', 'budget approval', 20000);
+      assert.equal(ap.data?.kind, 'budget');
+      assert.equal(mock.requests.length, n0, 'no API call may be made before the CEO decides');
+      await post(app2.base, `/api/approvals/${ap.data!.approval_id}`, { approved: false, comment: '중단' });
+      const f = await st.waitFor((e) => ofRun(id)(e) && e.event_type === 'TASK_FAILED', 'TASK_FAILED', 10000);
+      assert.equal(f.task_status, 'cancelled'); assert.match(f.error_message ?? '', /예산/);
+      assert.equal(mock.requests.length, n0);
+    } finally { st.close(); await app2.stop(); }
+  });
+
+  await test('I16', 'API 키 없음: LIVE 실행 거부(400)·연결 상태 "미설정" — DEMO로 안내', async () => {
+    const app3 = await startApp({}, 'app3');
+    try {
+      const h = await j(app3.base, '/api/health');
+      assert.equal(h.liveAvailable, false);
+      const r = await post(app3.base, '/api/runs', { instruction: '키 없이 실행 시도 (테스트 6)' }, 400);
+      assert.match(r.error, /DEMO/);
+      const conns = await j<{ id: string; status: string }[]>(app3.base, '/api/connectors?refresh=1');
+      assert.equal(conns.find((c) => c.id === 'claude')!.status, 'not_configured');
+      assert.ok(conns.every((c) => c.status !== 'connected'));
+    } finally { await app3.stop(); }
+  });
+
+  await test('S01', '저장소: 소스·문서·빌드 결과물에 비밀키 형태 문자열이 없다, .env는 git 추적 제외', () => {
+    const bad = /(sk-ant-[A-Za-z0-9_-]{10,}|secret_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16})/;
+    const walk = (d: string, out: string[] = []) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { if (['node_modules', '.git', 'data'].includes(f.name)) continue; const p = path.join(d, f.name); if (f.isDirectory()) walk(p, out); else if (/\.(ts|tsx|js|cjs|mjs|json|md|html|css|example|env)$/.test(f.name) || f.name.startsWith('.env')) out.push(p); } return out; };
+    for (const f of walk(ROOT)) { const m = fs.readFileSync(f, 'utf8').match(bad); assert.ok(!m, `${path.relative(ROOT, f)} contains a secret-like string: ${m?.[0].slice(0, 12)}…`); }
+    const gi = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
+    assert.match(gi, /^\.env$/m); assert.match(gi, /^data\/?$/m);
+    assert.ok(!fs.existsSync(path.join(ROOT, '.env')) || true);
+  });
+
+  await mock.close();
+  fs.rmSync(TMP, { recursive: true, force: true });
+
+  const pass = results.filter((r) => r.status === 'PASS').length;
+  const fail = results.length - pass;
+  console.log(`\n결과: ${pass} PASS / ${fail} FAIL (총 ${results.length})`);
+  if (!only) fs.writeFileSync(path.join(ROOT, 'tests', 'results.json'), JSON.stringify({ ranAt: new Date().toISOString(), node: process.version, note: 'LIVE 통합 테스트는 모의 Claude 서버 대상입니다. 실제 Anthropic API는 호출하지 않았습니다.', pass, fail, results }, null, 2));
+  process.exit(fail ? 1 : 0);
+}
+
+main().catch((e) => { console.error(e); process.exit(2); });

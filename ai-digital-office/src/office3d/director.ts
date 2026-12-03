@@ -24,6 +24,8 @@ interface VisualTask {
   lookAt?: THREE.Vector3 | (() => THREE.Vector3 | null) | null;
   onArrive?: () => void;
   tag?: string;
+  /** "go back to the desk when nothing else is queued" — dropped as soon as a real task arrives */
+  filler?: boolean;
 }
 
 interface AgentQ {
@@ -47,6 +49,10 @@ export class Director {
   private monitorLines = {} as Record<AgentId, string[]>;
   mode: OfficeEvent['mode'] = 'demo';
   runActive = false;
+  /** small ring buffer for debugging/tests: which event queued or started which visual task */
+  private trace: string[] = [];
+  private log(s: string) { this.trace.push(`${this.t.toFixed(1)} ${s}`); if (this.trace.length > 600) this.trace.splice(0, 200); }
+  debugTrace(filter = '') { return this.trace.filter((l) => l.includes(filter)); }
 
   constructor(private world: World) {
     for (const id of AGENT_IDS) {
@@ -62,16 +68,31 @@ export class Director {
   private push(id: AgentId, task: VisualTask, replace = false) {
     const Q = this.q[id];
     Q.inLounge = false;
+    this.log(`${id} +${task.tag ?? task.activity}${task.filler ? '(filler)' : ''}${replace ? ' replace' : ''} cur=${Q.current?.tag ?? Q.current?.activity ?? '-'}${Q.arrivedAt === null ? '(walking)' : ''} q=${Q.queue.length}`);
     if (replace) { Q.queue = []; }
     // compress very long queues (keep latest intent, never fake extra work)
-    if (Q.queue.length > 4) Q.queue.splice(0, Q.queue.length - 3);
+    if (Q.queue.length > 10) Q.queue.splice(0, Q.queue.length - 9);
+    // a queued "return to desk" is only a filler: no need to walk back and sit down just to stand up again;
+    // two desk tasks in a row are one visit to the desk (keep the newest activity)
+    const lastQ = Q.queue[Q.queue.length - 1];
+    if (lastQ && (lastQ.filler || (lastQ.tag === 'desk' && task.tag === 'desk' && lastQ.dwell === 0))) Q.queue.pop();
     Q.queue.push(task);
+    if (Q.current?.filler && Q.arrivedAt === null && !task.filler) { this.next(id); return; }
+    // resting in the lounge is ambient behaviour, never work: any real task interrupts it at once
+    const resting = !!Q.current?.tag?.startsWith('lounge') && !task.tag?.startsWith('lounge');
+    if (resting) { this.next(id); return; }
     if (replace && Q.current && Q.arrivedAt !== null && this.t - Q.arrivedAt >= Q.current.dwell) this.next(id);
     if (!Q.current) this.next(id);
   }
 
-  private toDesk(id: AgentId, activity: Activity, dwell = 0) {
-    this.push(id, { spot: deskSeat(id), activity, dwell, tag: 'desk' });
+  /** Is this agent actually sitting at the meeting table right now? */
+  private atMeeting(id: AgentId) {
+    const Q = this.q[id];
+    return Q.current?.tag === 'meeting' && Q.arrivedAt !== null && this.world.chars[id].isSeated;
+  }
+
+  private toDesk(id: AgentId, activity: Activity, dwell = 0, filler = false) {
+    this.push(id, { spot: deskSeat(id), activity, dwell, tag: 'desk', filler });
   }
 
   private next(id: AgentId) {
@@ -79,10 +100,12 @@ export class Director {
     const task = Q.queue.shift();
     Q.current = task ?? null;
     Q.arrivedAt = null;
+    const c0 = this.world.chars[id];
+    this.log(`${id} → ${task ? `${task.tag ?? task.activity}@${task.spot.x.toFixed(1)},${task.spot.z.toFixed(1)}` : 'nothing'} from ${c0.pos.x.toFixed(1)},${c0.pos.z.toFixed(1)} q=${Q.queue.length}`);
     if (!task) return;
     this.world.chars[id].command({
       spot: task.spot, activity: task.activity, lookAt: task.lookAt ?? null,
-      onArrive: () => { Q.arrivedAt = this.t; task.onArrive?.(); },
+      onArrive: () => { Q.arrivedAt = this.t; this.log(`${id} arrived ${task.tag ?? task.activity}`); task.onArrive?.(); },
     });
   }
 
@@ -91,7 +114,11 @@ export class Director {
     this.t += dt;
     for (const id of AGENT_IDS) {
       const Q = this.q[id];
-      if (Q.current && Q.arrivedAt !== null && Q.queue.length && this.t - Q.arrivedAt >= Q.current.dwell) this.next(id);
+      // running behind the real work events → keep conversations short and walk briskly (never skip or teleport)
+      const behind = Q.queue.filter((x) => !x.filler).length;
+      this.world.chars[id].hurry = behind >= 1 || (Q.current?.tag === 'meeting' && Q.arrivedAt === null);
+      const dwell = Q.current ? (behind >= 2 ? Math.min(Q.current.dwell, 2.2) : Q.current.dwell) : 0;
+      if (Q.current && Q.arrivedAt !== null && Q.queue.length && this.t - Q.arrivedAt >= dwell) this.next(id);
       // idle rest behaviour (only when the agent truly has nothing to do)
       const st = useStore.getState().agents[id].status;
       const idle = (st === 'idle' || st === 'done') && !Q.queue.length && !this.world.chars[id].isMoving;
@@ -131,6 +158,7 @@ export class Director {
     const S = useStore.getState();
     const actor = AGENT_IDS.includes(e.agent_id as AgentId) ? (e.agent_id as AgentId) : null;
     const auto = S.autoCamera;
+    this.log(`EV ${e.event_type} ${e.agent_id}${e.target_agents?.length ? ' → ' + e.target_agents.join(',') : ''}`);
     const focus = (id: AgentId, kind: 'meeting' | 'ceo' | 'agent' = 'agent') => { if (auto) this.world.focusEvent(id, kind); };
     if (actor) {
       const time = e.timestamp.slice(11, 19);
@@ -159,6 +187,8 @@ export class Director {
         const target = e.target_agents?.[0];
         if (!target || !actor) break;
         if (target === actor) { this.toDesk(actor, 'typing'); break; }
+        // the assignee is called back from the lounge: a task has really been assigned to them
+        if (this.q[target].current?.tag?.startsWith('lounge')) this.toDesk(target, 'listening');
         this.push(actor, {
           spot: this.visitSpot(target), activity: 'talking', dwell: 3.5, lookAt: this.head(target),
           onArrive: () => {
@@ -168,7 +198,7 @@ export class Director {
           },
         });
         // after the last assignment ATLAS goes back to his desk (queued, not instant)
-        this.toDesk(actor, 'typing');
+        this.toDesk(actor, 'typing', 0, true);
         break;
       }
       case 'RESEARCH_STARTED':
@@ -177,7 +207,8 @@ export class Director {
       case 'CONTENT_GENERATION_STARTED': {
         if (!actor) break;
         this.q[actor].workActivity = WORK_ACT[actor];
-        this.toDesk(actor, WORK_ACT[actor]);
+        // stay visibly at work for a few seconds even if the real call returned faster than the walk to the desk
+        this.toDesk(actor, WORK_ACT[actor], 5);
         focus(actor);
         break;
       }
@@ -188,6 +219,8 @@ export class Director {
         const Q = this.q[actor];
         // only change activity if the agent is (or will be) at the desk
         const last = Q.queue[Q.queue.length - 1] ?? Q.current;
+        // a call made for a meeting statement happens AT the meeting table — do not walk back to the desk for it
+        if (last?.tag === 'meeting') break;
         if (last?.tag === 'desk') { if (Q.queue.length) last.activity = act; else this.world.chars[actor].setActivity(act); }
         else this.toDesk(actor, act);
         break;
@@ -205,7 +238,7 @@ export class Director {
           spot: this.visitSpot(target), activity: 'talking', dwell: 4, lookAt: this.head(target),
           onArrive: () => { this.world.say(actor, `${AGENTS[target].name}님, 결과물을 받아 이어서 작업할게요.`, 4); this.world.chars[target].nod(); },
         });
-        this.toDesk(actor, WORK_ACT[actor]);
+        this.toDesk(actor, WORK_ACT[actor], 0, true);
         focus(actor);
         break;
       }
@@ -216,7 +249,7 @@ export class Director {
         for (const p of ps) {
           const idx = p === 'ATLAS' ? 0 : seat++;
           this.meetingSeat.set(p, idx);
-          this.push(p, { spot: MEETING_SEATS[idx % MEETING_SEATS.length], activity: 'listening', dwell: 2, lookAt: () => (this.speaking ? this.world.chars[this.speaking].headWorldPosition(new THREE.Vector3()) : new THREE.Vector3(-13.8, 1.6, -5.5)) }, true);
+          this.push(p, { spot: MEETING_SEATS[idx % MEETING_SEATS.length], activity: 'listening', dwell: 2, tag: 'meeting', lookAt: () => (this.speaking ? this.world.chars[this.speaking].headWorldPosition(new THREE.Vector3()) : new THREE.Vector3(-13.8, 1.6, -5.5)) });
         }
         drawMeetingDisplay(this.world.office.meetingDisplay, { title: '회의', agenda: String(e.data?.agenda ?? e.current_action), lines: [], mode: e.mode });
         focus(ps[0] ?? 'ATLAS', 'meeting');
@@ -229,8 +262,8 @@ export class Director {
         if (e.data?.channel === 'meeting') {
           this.speaking = actor;
           const ch = this.world.chars[actor];
-          if (ch.isSeated) ch.setActivity('talking');
-          for (const p of AGENT_IDS) if (p !== actor && this.meetingSeat.has(p) && this.world.chars[p].isSeated) this.world.chars[p].setActivity('listening');
+          if (this.atMeeting(actor)) ch.setActivity('talking');
+          for (const p of AGENT_IDS) if (p !== actor && this.meetingSeat.has(p) && this.atMeeting(p)) this.world.chars[p].setActivity('listening');
           const st = useStore.getState();
           drawMeetingDisplay(this.world.office.meetingDisplay, { title: '회의', agenda: st.meeting.agenda, lines: st.meeting.lines, mode: e.mode });
           if (st.voice) speak(actor, text, () => this.world.chars[actor].talk(Math.min(12, 2 + text.length * 0.07)));
@@ -241,8 +274,12 @@ export class Director {
         const st = useStore.getState();
         drawMeetingDisplay(this.world.office.meetingDisplay, { title: '회의 종료', agenda: st.meeting.agenda, lines: st.meeting.lines, mode: e.mode, decisions: (e.data?.decisions as string[]) ?? [] });
         for (const p of e.target_agents ?? []) {
-          if (this.world.chars[p].isSeated) this.world.chars[p].setActivity('idle');
+          const Q = this.q[p];
+          Q.queue = Q.queue.filter((t) => t.tag !== 'meeting'); // not started yet → the meeting is over, skip it
+          if (this.atMeeting(p)) this.world.chars[p].setActivity('idle');
+          const late = Q.current?.tag === 'meeting' && Q.arrivedAt === null; // still on the way
           this.toDesk(p, 'idle', 0);
+          if (late) this.next(p);
         }
         this.speaking = null;
         this.meetingSeat.clear();
@@ -251,7 +288,9 @@ export class Director {
       case 'SUBTASK_COMPLETED': {
         if (!actor) break;
         const Q = this.q[actor];
-        if (!Q.queue.length && Q.current?.tag === 'desk') { this.world.chars[actor].setActivity('idle'); this.world.chars[actor].nod(); }
+        // finished — but if the employee is still on the way to the desk (or has only just sat down), let the work be seen first
+        const shown = Q.current?.tag === 'desk' && Q.arrivedAt !== null && this.t - Q.arrivedAt >= Q.current.dwell;
+        if (!Q.queue.length && shown) { this.world.chars[actor].setActivity('idle'); this.world.chars[actor].nod(); }
         else this.toDesk(actor, 'idle');
         break;
       }

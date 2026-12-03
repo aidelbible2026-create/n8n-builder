@@ -35,6 +35,8 @@ export class Character {
   yaw = 0;
   phase: Phase = 'standing';
   speed = 0;
+  /** brisk walk (set by the director when the agent is running behind real work events) */
+  hurry = false;
   path: { x: number; z: number }[] = [];
   private cmd: MoveCommand | null = null;
   private pending: MoveCommand | null = null;
@@ -215,7 +217,7 @@ export class Character {
         }
         desiredYaw = Math.atan2(dx, dz);
         const remaining = this.remainingDistance();
-        targetSpeed = Math.min(WALK_SPEED, 0.35 + remaining * 1.2);
+        targetSpeed = Math.min(WALK_SPEED * (this.hurry ? 1.3 : 1), 0.35 + remaining * 1.2);
         // slow down for sharp turns
         const dy = angDiff(desiredYaw, this.yaw);
         targetSpeed *= Math.max(0.25, 1 - Math.abs(dy) / 1.6);

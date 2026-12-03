@@ -55,3 +55,8 @@ export const config = {
 export function endpointIsMock() {
   try { return new URL(config.anthropicBaseUrl).hostname !== 'api.anthropic.com'; } catch { return true; }
 }
+
+/** Budgets guard real money. A non-Anthropic (test) endpoint costs nothing, so they are skipped there unless a test asks for them. */
+export function budgetEnforced() {
+  return !endpointIsMock() || /^(1|true)$/i.test(process.env.BUDGET_ENFORCE_ON_MOCK ?? '');
+}

@@ -274,7 +274,9 @@ export class World {
     // Simulation runs in fixed sub-steps so that slow GPUs (low FPS) do not slow
     // the office down; timeScale follows the DEMO/REPLAY playback speed.
     const dt = Math.min(0.1, real);
-    const simTotal = Math.min(0.6, real) * this.timeScale;
+    // Catch up to 2.5 s of wall-clock per frame: the office stays in step with real work events
+    // even below 1 FPS (software rendering); a longer gap (hidden tab) is not replayed.
+    const simTotal = Math.min(2.5, real) * this.timeScale;
     const steps = Math.max(1, Math.ceil(simTotal / 0.04));
     const h = simTotal / steps;
     const list = AGENT_IDS.map((id) => this.chars[id]);

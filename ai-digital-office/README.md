@@ -1,0 +1,130 @@
+# AI DIGITAL OFFICE — THE FUTURE OF WORK
+
+**미래의 회사, AI 직원과 함께 일하다**
+
+대표(사용자)가 업무를 지시하면 AI 직원 6명이 계획하고, 나누고, 회의하고, 만들고, 검증하고, 승인을 받는 과정을
+**3D 사무실에서 실시간으로 보여 주는** 대학 강의 시연용 멀티 에이전트 프로그램입니다.
+(동국대학교 교양 「AI 활용과 디지털 실무혁신」 · AI디지털미래교육연구소)
+
+> **캐릭터가 움직이기 때문에 업무가 진행되는 것이 아니라, 실제 AI 업무가 진행되기 때문에 캐릭터가 움직입니다.**
+
+![사무실 전체](docs/screenshots/01-overview-idle.jpg)
+
+| LIVE 회의 (모의 엔드포인트) | 대표 승인 창 |
+|---|---|
+| ![회의](docs/screenshots/04-live-meeting.jpg) | ![승인](docs/screenshots/06-live-approval.jpg) |
+
+> 스크린샷은 GPU가 없는 서버의 자동 테스트에서 찍은 것입니다. 화면 속 캐릭터는 **임시 3D 모델(PROXY)** 입니다(아래 "현재 상태" 참고).
+
+## 바로 시작하기 (API 키 없이, 0원)
+
+준비: [Node.js 22.13 이상](https://nodejs.org), Chrome 또는 Edge
+
+```bash
+npm install
+```
+```bash
+npm run build
+```
+```bash
+npm start
+```
+
+브라우저에서 **http://localhost:8787** → 상단 **강의 시연** → `DEMO A` 를 누르면 시연이 시작됩니다.
+
+## 세 가지 모드
+
+| 모드 | 무엇인가 | 비용 | 필요한 것 |
+|---|---|---|---|
+| **DEMO** | 미리 작성한 시뮬레이션 (브라우저 안에서만 동작) | 0원 | 없음 |
+| **LIVE** | 실제 Claude API로 AI 직원이 일함 | 1회 약 $0.3~0.8 (추정) | API 키, 인터넷 |
+| **REPLAY** | 과거 LIVE 실행 기록을 다시 재생 | 0원 | 저장된 LIVE 기록 |
+
+화면 상단에 항상 지금 모드가 표시됩니다. DEMO 결과물에는 "DEMO" 표시가 붙고, 토큰·비용 숫자를 만들어 내지 않습니다.
+서버가 실제 Anthropic 주소가 아닌 곳(테스트용 모의 서버 등)에 연결돼 있으면 LIVE 표시가 **"LIVE · 모의 엔드포인트 — 실제 Claude(AI) 응답이 아닙니다"** 로 바뀝니다.
+
+LIVE를 켜려면 `.env.example`을 `.env`로 복사해 `ANTHROPIC_API_KEY`를 넣고 서버를 다시 시작하세요 → [docs/API_MCP_GUIDE.md](docs/API_MCP_GUIDE.md)
+
+## AI 직원 6명
+
+| | 직책 | 역할 | AI 개념 |
+|---|---|---|---|
+| **ATLAS** (남) | 총괄실장 | 목표 정의, 업무 분해·배정, 통합, 대표 보고 | Planning · Orchestration |
+| **LUMI** (여) | 연구팀장 | 자료 조사(웹 검색), 출처 정리 | Research · Grounding |
+| **NOAH** (남) | 행정팀장 | 기획서·공문·회의록·이메일 초안 | Document Automation |
+| **CODE** (남) | 기술팀장 | 자동화·n8n 워크플로 설계 | Execution · Workflow |
+| **PIXEL** (여) | 콘텐츠팀장 | 포스터·PPT·쇼츠 기획 | Multimodal · Creative |
+| **CHECK** (여) | 품질관리팀장 | 결과물 검증, 수정 요청 | Evaluation · Reflection |
+
+업무 흐름: 지시 → 계획 → 배정 → (회의) → 실행(병렬/순차) → 검증 → 수정 → 통합 → **대표 승인** → 보관. 자세히: [AGENTS.md](AGENTS.md)
+
+## 현재 상태 — 되는 것과 안 되는 것 (정직한 요약)
+
+| 구분 | 내용 |
+|---|---|
+| ✅ 동작·자동 검증됨 | DEMO 전 과정 · LIVE 파이프라인(**모의 Claude 서버 대상**) · REPLAY · 이벤트 기반 캐릭터 이동(걷기·앉기·타이핑·회의·방문), 순간이동·벽 통과 0 · 대시보드(메뉴 12, 직원 패널, 미니맵, 로그, 사용량) · 대표 통제(추가 지시·일시정지·재개·중단·담당자 변경·승인/반려) · 예산 초과 시 사전 승인 · 메모리 · 스킬(SKILL.md 가져오기/내보내기) · 교육 모드·SDAIL·인트로/아웃트로 |
+| ⚠️ 구현했지만 **실제 환경에서 검증하지 못함** | **실제 Anthropic API 키로의 LIVE 실행**(이 개발 환경에 키가 없음) · 실제 GPU에서의 FPS · n8n/Notion/Webhook 실제 전송 · 실사형 GLB 캐릭터 교체 · 브라우저 음성(TTS) |
+| ❌ 요구사항 미충족 | **실사형 고품질 3D 캐릭터** — 현재는 코드로 생성한 임시 3D 모델(PROXY). 화면에 항상 표시됨. 사유와 교체 방법: [ASSET_LICENSES.md](ASSET_LICENSES.md) · **첨부 사무실 이미지 반영** — 이미지가 전달되지 않아 글 설명을 기준으로 제작 |
+| ⬜ 미구현 (화면에 "미설정/수동"으로 표시) | ChatGPT·Gemini 모델, MCP 직접 연동, Gmail·Calendar·Drive·Sheets·Higgsfield·Vrew·Suno 자동 연동, 로그인·HTTPS |
+
+인수 테스트 01~20의 항목별 판정(PASS / FAIL / NOT TESTED / BLOCKED): **[TEST_REPORT.md](TEST_REPORT.md)** · 진행 기록: [PROJECT_STATUS.md](PROJECT_STATUS.md)
+
+## 테스트
+
+```bash
+npm test
+```
+단위 + 통합 테스트(모의 Claude 서버). API 키·비용 불필요, 약 15초.
+
+```bash
+npm run test:browser
+```
+실제 Chromium으로 DEMO / LIVE(모의) / REPLAY를 화면 조작으로 끝까지 진행하고 캐릭터 움직임·미니맵·카메라 추적을 수치로 검사. `npm run build`와 Playwright 필요. GPU가 없으면 약 12~15분.
+
+## 비용
+
+| 항목 | 비용 |
+|---|---|
+| 프로그램 자체, DEMO, REPLAY | 0원 |
+| LIVE 1회 (하위 업무 4~5개 기준) | 약 $0.3~0.8 ≈ 400~1,100원 (**추정**, 실제 값은 실행 후 화면에 표시) |
+| 한 학기 (주 1회 LIVE + 연습) | 약 1.5만~5만 원 (추정) |
+| 실사형 캐릭터 | 무료~유료 (선택에 따라 다름, 대표 결정 필요) |
+
+호출 전에 업무·일·월 예산을 검사하고, 초과가 예상되면 대표 승인을 먼저 받습니다. 모든 비용 표시는 "실제 토큰 수 × 공개 단가"로 계산한 추정치입니다.
+
+## 보안 요약
+
+- API 키는 서버의 `.env`에만 둡니다. 화면·로그·결과물·저장소에 나타나지 않습니다(자동 테스트로 확인).
+- 외부 발송·게시, 예산 초과, 최종 확정은 **대표 승인 뒤에만** 실행됩니다. 이메일 발송·결제·파일 삭제 기능은 아예 없습니다.
+- 로그인 기능이 없습니다. **본인 PC(localhost)에서만 실행하고 외부에 공개하지 마세요.**
+- 강의에는 가상의 교육용 데이터만 사용하세요. → [SECURITY.md](SECURITY.md)
+
+## 문서
+
+| 문서 | 내용 |
+|---|---|
+| [LECTURE_DEMO.md](LECTURE_DEMO.md) | 강의 시연 순서·대본·비상 절차 |
+| [docs/INSTRUCTOR_MANUAL.md](docs/INSTRUCTOR_MANUAL.md) | 교수자용 사용 매뉴얼 |
+| [docs/STUDENT_GUIDE.md](docs/STUDENT_GUIDE.md) | 학생용 개념 설명 자료·활동지 |
+| [docs/API_MCP_GUIDE.md](docs/API_MCP_GUIDE.md) | API 키, n8n·Notion·Webhook, MCP 연결 |
+| [AGENTS.md](AGENTS.md) · [SKILLS.md](SKILLS.md) | AI 직원 정의 · 스킬 시스템 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) · [EVENT_SCHEMA.md](EVENT_SCHEMA.md) | 구조 · 이벤트 규격 |
+| [SECURITY.md](SECURITY.md) · [ASSET_LICENSES.md](ASSET_LICENSES.md) | 보안·승인 원칙 · 에셋 출처 |
+| [TEST_REPORT.md](TEST_REPORT.md) · [PROJECT_STATUS.md](PROJECT_STATUS.md) · [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | 테스트 결과 · 현재 상태 · 계획 |
+| [CLAUDE.md](CLAUDE.md) | 이 프로젝트를 이어서 개발하는 AI 코딩 도우미용 안내 |
+
+## 개발
+
+```bash
+npm run dev
+```
+서버(8787)와 Vite 개발 서버(5173)가 함께 뜹니다 → http://localhost:5173
+
+기술: Three.js · React · Vite · zustand / Node.js · Express · SQLite(`node:sqlite`) · Anthropic TypeScript SDK
+
+## HOMO ARCHITECTUS
+
+> AI 시대의 경쟁력은 AI를 얼마나 많이 사용하는가에 있지 않다.
+> AI에게 어떤 역할을 부여하고, 어떻게 협업하도록 설계하며, 어떤 가치를 만들어 내는가에 있다.
+>
+> **AI를 쓰는 사람을 넘어, AI를 설계하는 사람으로.**

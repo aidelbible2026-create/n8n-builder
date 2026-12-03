@@ -46,8 +46,8 @@ class ClientEngine {
 
   private async checkHealth() {
     try {
-      const h = await api<{ liveAvailable: boolean; models: { heavy: string; standard: string } }>('/api/health');
-      useStore.getState().set({ serverOnline: true, liveAvailable: h.liveAvailable, liveModels: h.models });
+      const h = await api<{ liveAvailable: boolean; endpointIsMock?: boolean; models: { heavy: string; standard: string } }>('/api/health');
+      useStore.getState().set({ serverOnline: true, liveAvailable: h.liveAvailable, endpointIsMock: !!h.endpointIsMock, liveModels: h.models });
     } catch {
       useStore.getState().set({ serverOnline: false, liveAvailable: false });
     }
@@ -205,4 +205,4 @@ class ClientEngine {
 }
 
 export const engine = new ClientEngine();
-if (typeof window !== 'undefined') (window as unknown as { __engine: ClientEngine }).__engine = engine;
+if (typeof window !== 'undefined') { (window as unknown as { __engine: ClientEngine }).__engine = engine; (window as unknown as { __store: typeof useStore }).__store = useStore; }

@@ -1,4 +1,4 @@
-// Navigation soak test — runs INSIDE the page (window.__world / __layout), driven by tests/browser-tests.cjs.
+// Navigation soak test — runs INSIDE the page (window.__world / __layout), driven by tests/browser-tests.ts (npm run test:browser).
 // Sends every agent to random real destinations many times and checks:
 //   - everyone arrives (no permanent stalls)
 //   - nobody walks through walls / furniture (solidSteps must be 0; marginSteps = brushing the 0.3 m safety margin)
@@ -13,7 +13,7 @@
   ];
   let seed = 12345; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
   const res = { trials: 0, commands: 0, arrived: 0, notArrived: [], solidSteps: 0, marginSteps: 0, walkSteps: 0, overlapSteps: 0, minPairDist: 9, maxTravelTime: 0 };
-  for (let trial = 0; trial < 40; trial++) {
+  for (let trial = 0; trial < (window.__soakTrials || 40); trial++) {
     res.trials++;
     const used = new Set(); const arrived = {}; const target = {};
     for (const id of ids) {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../state/store';
 import { api, engine } from '../state/engine';
 import { AGENT_IDS, STATUS_LABEL_KO, type AgentId, type OfficeEvent } from '../../shared/types';
@@ -65,9 +65,11 @@ function Inspector({ id }: { id: AgentId }) {
   const a = useStore((s) => s.agents[id]);
   const run = useStore((s) => s.run);
   const events = useStore((s) => s.events);
-  const artifacts = useStore((s) => s.artifacts.filter((x) => x.agent_id === id));
+  const allArtifacts = useStore((s) => s.artifacts);
+  const artifacts = useMemo(() => allArtifacts.filter((x) => x.agent_id === id), [allArtifacts, id]);
   const paused = useStore((s) => s.paused);
-  const approvals = useStore((s) => s.approvals.filter((x) => x.status === 'pending'));
+  const allApprovals = useStore((s) => s.approvals);
+  const approvals = useMemo(() => allApprovals.filter((x) => x.status === 'pending'), [allApprovals]);
   const P = AGENTS[id];
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);

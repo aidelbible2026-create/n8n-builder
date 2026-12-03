@@ -192,7 +192,7 @@ export class DemoRunner {
       ev(6, { ev: { event_type: 'MEETING_STARTED', agent_id: 'ATLAS', current_action: `회의 시작: ${m.agenda}`, target_location: 'MEETING_ROOM', target_agents: m.participants, task_status: 'in_progress', data: { agenda: m.agenda } } });
       let first = true;
       for (const l of m.lines) {
-        ev(first ? 9 : 5.5, { ev: { event_type: 'AGENT_MESSAGE', agent_id: l.agent, current_action: '회의 발언', target_location: 'MEETING_ROOM', task_status: 'in_progress', data: { text: l.text, channel: 'meeting', agenda: m.agenda } } });
+        ev(first ? 13 : 5.5, { ev: { event_type: 'AGENT_MESSAGE', agent_id: l.agent, current_action: '회의 발언', target_location: 'MEETING_ROOM', task_status: 'in_progress', data: { text: l.text, channel: 'meeting', agenda: m.agenda } } });
         first = false;
       }
       ev(4, {

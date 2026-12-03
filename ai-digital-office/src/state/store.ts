@@ -74,6 +74,8 @@ interface Store {
   voice: boolean;
   serverOnline: boolean;
   liveAvailable: boolean;
+  /** the server talks to a non-Anthropic (test/mock) endpoint — LIVE output is then NOT real Claude output */
+  endpointIsMock: boolean;
   liveModels: { heavy: string; standard: string } | null;
   speed: number;
   paused: boolean;
@@ -128,6 +130,7 @@ export const useStore = create<Store>((set, get) => ({
   voice: false,
   serverOnline: false,
   liveAvailable: false,
+  endpointIsMock: false,
   liveModels: null,
   speed: 1,
   paused: false,

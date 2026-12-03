@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import type { AgentId } from '../shared/types';
-import { config, endpointIsMock } from './config';
+import { budgetEnforced, config, endpointIsMock } from './config';
 import { costUsd, priceFor } from './pricing';
 import { db, nowIso, spentSince } from './db';
 
@@ -66,7 +66,7 @@ function estimateCallUsd(model: string, chars: number, maxTokens: number) {
 
 export function checkBudget(model: string, chars: number, maxTokens: number, runSpent = 0) {
   const est = estimateCallUsd(model, chars, maxTokens);
-  if (endpointIsMock()) return est; // test endpoint: no real money
+  if (!budgetEnforced()) return est; // test endpoint: no real money
   const b = config.budgets;
   if (runSpent + est > b.perRunUsd) throw new BudgetExceededError('run', runSpent, b.perRunUsd, est);
   const day = new Date(); day.setHours(0, 0, 0, 0);
@@ -148,6 +148,10 @@ export async function callClaude(o: CallOptions): Promise<CallResult> {
     } catch (err) {
       lastErr = err;
       if (err instanceof RefusalError) throw err;
+      // `fallbacks` is a beta field: if this endpoint/model rejects it, drop it once and carry on without server-side fallback
+      if (err instanceof Anthropic.BadRequestError && params.fallbacks !== undefined && /fallback|beta/i.test(String(err.message))) {
+        delete params.fallbacks; delete params.betas; attempt--; continue;
+      }
       if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError || err instanceof Anthropic.BadRequestError || err instanceof Anthropic.NotFoundError) throw err; // not retryable
       if (attempt < config.maxRetries) await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
     }

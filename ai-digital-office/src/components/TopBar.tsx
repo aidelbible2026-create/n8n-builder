@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useStore, type Tab } from '../state/store';
-import { MODE_INFO } from '../ui';
+import { modeInfo } from '../ui';
 
 export const TABS: { id: Tab; label: string }[] = [
   { id: 'monitor', label: '실시간 관제' }, { id: 'command', label: '업무 지시' }, { id: 'projects', label: '프로젝트 관리' },
@@ -19,7 +19,8 @@ export function TopBar() {
   const pending = useStore((s) => s.approvals.filter((a) => a.status === 'pending').length);
   const [now, setNow] = useState(new Date());
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
-  const mode = run ? MODE_INFO[run.mode] : null;
+  const mock = useStore((s) => s.endpointIsMock);
+  const mode = run ? modeInfo(run.mode, mock) : null;
   return (
     <header className="topbar">
       <div className="brand">
@@ -36,7 +37,7 @@ export function TopBar() {
       <div className="topbar-right">
         {mode ? <span className={`mode-badge ${mode.cls}`} title={mode.desc}>{mode.label}</span> : <span className="mode-badge mode-none">대기 중</span>}
         <span className={`conn ${online ? 'on' : 'off'}`} title={online ? '백엔드 서버 연결됨' : '백엔드 서버 오프라인 — DEMO 모드만 사용 가능'}>
-          {online ? '● 서버' : '○ 서버 오프라인'}{online && (live ? ' · LIVE 가능' : ' · API 키 없음')}
+          {online ? '● 서버' : '○ 서버 오프라인'}{online && (live ? (mock ? ' · LIVE(모의 서버)' : ' · LIVE 가능') : ' · API 키 없음')}
         </span>
         <span className="clock">{now.toLocaleTimeString('ko-KR', { hour12: false })}</span>
       </div>

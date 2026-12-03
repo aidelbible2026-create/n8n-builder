@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../../state/store';
 import { api, engine } from '../../state/engine';
 import { SCENARIOS } from '../../../shared/scenarios';
@@ -153,7 +153,8 @@ export function ProjectsTab() {
 export function MeetingTab() {
   const meeting = useStore((s) => s.meeting);
   const run = useStore((s) => s.run);
-  const artifacts = useStore((s) => s.artifacts.filter((a) => /회의록/.test(a.title)));
+  const allArtifacts = useStore((s) => s.artifacts);
+  const artifacts = useMemo(() => allArtifacts.filter((a) => /회의록/.test(a.title)), [allArtifacts]);
   return (
     <div>
       <div className="row-between">

@@ -5,7 +5,7 @@ import { engine } from '../state/engine';
 import { useStore, type CameraMode } from '../state/store';
 import { AGENT_IDS } from '../../shared/types';
 import { CONCEPTS, SDAIL } from '../../shared/education';
-import { MODE_INFO } from '../ui';
+import { modeInfo } from '../ui';
 import * as layout from '../office3d/layout';
 
 let worldRef: World | null = null;
@@ -72,6 +72,7 @@ export function OfficeView() {
       <LectureBar />
       <CameraBar />
       <EduCard />
+      <ModelNotice />
     </div>
   );
 }
@@ -82,6 +83,7 @@ function RunHeader() {
   const sdailDone = useStore((s) => s.sdailDone);
   const concept = useStore((s) => s.concept);
   const edu = useStore((s) => s.eduMode);
+  const mock = useStore((s) => s.endpointIsMock);
   if (!run) {
     return (
       <div className="run-header idle">
@@ -89,7 +91,7 @@ function RunHeader() {
       </div>
     );
   }
-  const m = MODE_INFO[run.mode];
+  const m = modeInfo(run.mode, mock);
   const p = run.progress;
   const pct = p && p.total ? Math.round((p.done / p.total) * 100) : 0;
   const statusKo: Record<string, string> = { in_progress: '진행 중', completed: '완료', failed: '실패', awaiting_approval: '대표 승인 대기', paused: '일시정지' };
@@ -181,5 +183,17 @@ function EduCard() {
       <div className="edu-title">{c.title}</div>
       <div className="edu-body">{c.body}</div>
     </div>
+  );
+}
+
+/** Always-visible honesty label: the characters are temporary procedural models until real GLB assets are supplied. */
+function ModelNotice() {
+  const kinds = useStore((s) => s.modelKinds);
+  const proxies = AGENT_IDS.filter((id) => kinds[id] !== 'glb').length;
+  if (!proxies) return null;
+  return (
+    <button className="model-notice" title="코드로 생성한 임시 사람 모델입니다. 실사형 GLB를 public/assets/characters 에 넣으면 자동 교체됩니다. (환경설정 탭 참고)" onClick={() => useStore.getState().set({ tab: 'settings' })}>
+      임시 3D 모델(PROXY) {proxies}명 · 실사형 캐릭터 미탑재
+    </button>
   );
 }

@@ -1,6 +1,6 @@
 import type { AgentId, EventType, LocationId, OfficeEvent, PlanSubtask, ProjectPlan, TaskStatus, TokenUsage } from '../shared/types';
 import { AGENTS, TOOL_LABEL_KO } from '../shared/agents';
-import { config, endpointIsMock } from './config';
+import { budgetEnforced, config, endpointIsMock } from './config';
 import { audit, db, newId, nowIso, readArtifact, saveArtifact } from './db';
 import { BudgetExceededError, callClaude, describeError, type CallResult } from './llm';
 import { addMemory, memoryContext } from './memory';
@@ -161,6 +161,11 @@ export class LiveRun {
   }
 
   private pace(ms: number) { return new Promise((r) => setTimeout(r, Number(process.env.PACING_MS_SCALE ?? 1) * ms)); }
+  /**
+   * Presentation pacing only: make a phase last at least `ms` since `since`, so the 3D employee has time to walk
+   * there before the next event. A real (slow) API call already takes longer, so this then adds no delay at all.
+   */
+  private paceSince(since: number, ms: number) { return this.pace(Math.max(0, ms - (Date.now() - since) / Math.max(0.001, Number(process.env.PACING_MS_SCALE ?? 1)))); }
 
   private directivesFor(agent: AgentId) {
     const ds = this.directives.filter((d) => !d.agent || d.agent === agent);
@@ -237,7 +242,7 @@ export class LiveRun {
   async run() {
     try {
       this.emit({ event_type: 'TASK_RECEIVED', agent_id: 'ATLAS', current_action: `대표 지시 수신: ${this.title}`, target_location: 'CEO_OFFICE', task_status: 'received', data: { instruction: this.instruction } });
-      await this.pace(5000);
+      await this.pace(14000); // ATLAS walks to the CEO's desk and listens
       await this.planPhase();
       await this.assignPhase();
       await this.meetingPhase();
@@ -258,6 +263,7 @@ export class LiveRun {
   private async planPhase() {
     this.status = 'planning';
     this.emit({ event_type: 'PLANNING_STARTED', agent_id: 'ATLAS', current_action: '목표 분석 · 문제 구조화 · 업무 계획 수립', target_location: 'DESK_ATLAS', task_status: 'planning' });
+    const planT0 = Date.now();
     const skills = listSkills().map((s) => `- ${s.name}: ${s.title} (${s.permissions.join('/')})`).join('\n');
     const user = `[대표 업무 지시]\n${this.instruction}\n\n[사용 가능한 스킬]\n${skills}\n\n[메모리]\n${memoryContext('ATLAS', null)}\n\n[제약]\n- 하위 업무는 최대 ${config.maxSubtasks}개, 담당자는 LUMI/NOAH/CODE/PIXEL/ATLAS 중에서만 지정(CHECK 검증은 시스템이 자동 수행).\n- 업무에 필요한 직원만 배정. 선행 결과가 필요한 경우 depends_on에 id를 넣는다.\n- 여러 직원의 의견 조율이 꼭 필요할 때만 needs_meeting=true (참석자 2~4명).\n- 지시 자체가 모호하면 합리적 가정을 problem_statement에 적는다.`;
     const r = await this.llm('ATLAS', 'heavy', '업무 계획 수립 (STRUCTURE·DESIGN)', AGENTS.ATLAS.systemPrompt, user, { schema: PLAN_SCHEMA });
@@ -266,10 +272,11 @@ export class LiveRun {
     db.prepare('UPDATE runs SET plan_json = ? WHERE id = ?').run(JSON.stringify(plan), this.id);
     const md = `# 업무 계획서\n\n## 목표\n${plan.goal}\n\n## 문제 정의\n${plan.problem_statement}\n\n## 하위 업무\n| ID | 담당 | 업무 | 선행 | 기대 결과물 |\n|---|---|---|---|---|\n${plan.subtasks.map((s) => `| ${s.id} | ${s.agent} | ${s.title} | ${s.depends_on.join(', ') || '-'} | ${s.expected_output} |`).join('\n')}\n\n## 회의\n${plan.needs_meeting ? `안건: ${plan.meeting_agenda} / 참석: ${plan.meeting_participants.join(', ')}` : '불필요'}`;
     const a = this.saveTool('ATLAS', null, '업무 계획서', md);
+    await this.paceSince(planT0, 18000); // ATLAS walks back to his desk and writes the plan there
     this.emit({ event_type: 'PLAN_CREATED', agent_id: 'ATLAS', current_action: `하위 업무 ${plan.subtasks.length}개로 분해`, target_location: 'DESK_ATLAS', result_reference: a.id, data: { plan: { goal: plan.goal, subtasks: plan.subtasks.map((s) => ({ id: s.id, agent: s.agent, title: s.title, depends_on: s.depends_on })) } } });
     // budget pre-check
     const est = estimateRunUsd(config.models.heavy, config.models.standard, plan.subtasks.length);
-    if (!endpointIsMock() && est > config.budgets.perRunUsd) {
+    if (budgetEnforced() && est > config.budgets.perRunUsd) {
       const d = await this.requestApproval('budget', `예상 비용 $${est.toFixed(2)}가 프로젝트 예산 $${config.budgets.perRunUsd}을 초과합니다`, '추정치입니다(실제 비용은 토큰 사용량으로 계산).', 'ATLAS');
       if (!d.approved) throw new StopError('예산 초과 예상으로 대표가 중단했습니다.');
     }
@@ -281,7 +288,7 @@ export class LiveRun {
     for (const s of this.plan!.subtasks) {
       await this.gate();
       this.emit({ event_type: 'TASK_ASSIGNED', agent_id: 'ATLAS', task_id: s.id, current_action: `${s.agent}에게 "${s.title}" 배정`, target_location: AGENTS[s.agent].desk, target_agents: [s.agent] });
-      await this.pace(s.agent === 'ATLAS' ? 300 : 4500);
+      await this.pace(s.agent === 'ATLAS' ? 300 : 6000); // ATLAS walks to that desk and hands the task over
     }
   }
 
@@ -291,7 +298,7 @@ export class LiveRun {
     if (!p.needs_meeting || participants.length < 2 || config.maxMeetingsPerRun < 1) return;
     if (!participants.includes('ATLAS')) participants.unshift('ATLAS');
     this.emit({ event_type: 'MEETING_STARTED', agent_id: 'ATLAS', current_action: `회의 시작: ${p.meeting_agenda}`, target_location: 'MEETING_ROOM', target_agents: participants, data: { agenda: p.meeting_agenda } });
-    await this.pace(9000);
+    await this.pace(16000); // time for participants to walk to the meeting room and sit down
     const transcript: { agent: AgentId; text: string }[] = [];
     for (let round = 0; round < config.maxMeetingRounds; round++) {
       for (const a of participants) {
@@ -310,7 +317,7 @@ export class LiveRun {
     const a = this.saveTool('ATLAS', null, `회의록: ${p.meeting_agenda}`, minutes);
     addMemory({ scope: 'project', project_id: this.id, kind: 'meeting', content: `회의 합의: ${dec.decisions.join(' / ')}`.slice(0, 600), source: this.id });
     this.emit({ event_type: 'MEETING_ENDED', agent_id: 'ATLAS', current_action: '회의 종료 · 회의록 저장', target_location: 'MEETING_ROOM', target_agents: participants, result_reference: a.id, data: { decisions: dec.decisions } });
-    await this.pace(3000);
+    await this.pace(6000); // participants walk back to their desks
   }
 
   private async executePhase() {
@@ -390,8 +397,8 @@ export class LiveRun {
     }
     const a = this.saveTool(agent, s.id, revising ? `${s.title} (수정본)` : s.title, text);
     this.outputs.set(s.id, { artifactId: a.id, text, agent, title: s.title, version: a.version });
+    if (!revising) this.done.add(s.id); // before the event, so its progress already counts this subtask
     this.emit({ event_type: 'SUBTASK_COMPLETED', agent_id: agent, task_id: s.id, current_action: `${revising ? '수정 완료' : '완료'}: ${s.title} (v${a.version})`, target_location: AGENTS[agent].desk, task_status: 'completed', result_reference: a.id });
-    if (!revising) this.done.add(s.id);
   }
 
   private async reviewPhase() {

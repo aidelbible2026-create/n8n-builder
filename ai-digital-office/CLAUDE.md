@@ -1,0 +1,63 @@
+# CLAUDE.md — 이 프로젝트에서 작업하는 AI 코딩 도우미를 위한 안내
+
+AI DIGITAL OFFICE — 대학 강의 시연용 3D 멀티 에이전트 사무실. 한국어 UI. 사용자는 비개발자(교수자)이므로 설명은 쉬운 한국어로.
+
+## 절대 원칙 (어기면 안 됨)
+
+1. **업무가 캐릭터를 움직인다.** 3D 쪽(`src/office3d/director.ts`)에서 업무 이벤트를 만들어 내지 말 것. 이벤트는 `server/engine.ts`(LIVE)·`shared/demoRunner.ts`(DEMO)·저장 기록(REPLAY)에서만 나온다.
+2. **가짜를 진짜처럼 보이게 하지 말 것.** DEMO/REPLAY/모의 엔드포인트/임시 모델/추정 비용/미연결 서비스는 항상 그렇게 표시한다. 진행률은 완료된 하위 업무 수로만 계산한다.
+3. **테스트하지 않은 것을 PASS라고 쓰지 말 것.** `TEST_REPORT.md`는 PASS / FAIL / NOT TESTED / BLOCKED 로 구분한다.
+4. **비밀값은 서버 `.env`에만.** 프론트엔드·로그·이벤트·결과물·저장소·문서에 키를 넣지 않는다. `.env`와 `data/`는 커밋 금지.
+5. **외부 작업·결제·삭제는 대표 승인 뒤에만.** 새 외부 연동을 추가하면 반드시 `/api/external-actions` → 승인 → 실행 경로를 탄다. 유료 에셋·유료 API 대량 사용은 사용자에게 먼저 물어본다.
+6. **순간이동·미끄러짐·벽 통과 금지.** 캐릭터 위치는 `Character`의 걷기 단계에서만 바꾼다(`placeAt`은 초기 배치·모델 교체 전용).
+7. **비공개 추론을 표시·저장하지 말 것.** 화면에는 계획·이벤트·도구 호출·결과만.
+8. 강의 시연 데이터는 가상의 교육용 데이터만. 실제 학생 개인정보 금지.
+
+## 명령어
+
+```bash
+npm install            # 최초 1회
+npm run dev            # 개발: 서버(8787) + Vite(5173, /api 프록시)
+npm run build          # 타입 검사 + 프런트 빌드(dist)
+npm start              # 운영: 서버가 dist까지 제공 → http://localhost:8787
+npm run typecheck
+npm test               # 단위 + 통합(모의 Claude 서버). API 키·비용 불필요. 약 15초
+npm run test:browser   # 실제 Chromium으로 DEMO/LIVE(모의)/REPLAY. build 먼저. Playwright 필요. 약 12~15분(GPU 없을 때). 일부만: `npx tsx tests/browser-tests.ts B01,B03`
+npm run mock-claude    # 모의 Claude 서버만 실행(127.0.0.1:8799)
+```
+
+Node 22.13 이상 필요(`node:sqlite`). 소스 변경 후 운영 서버로 확인하려면 `npm run build` 후 서버 재시작.
+
+## 폴더
+
+```
+shared/      서버·브라우저 공용: types(이벤트 규격), agents(직원 정의), scenarios, demoRunner, education(개념 카드·SDAIL)
+server/      index(REST·SSE) engine(LiveRun 파이프라인) llm(Claude 호출) db memory skills connectors pricing config
+src/office3d layout(좌표 원본) office textures nav humanoid pose character director world
+src/state    store(zustand) engine(이벤트 허브: LIVE/DEMO/REPLAY)
+src/components  TopBar OfficeView RightPanel BottomBar ApprovalModal StoryOverlay tabs/*
+tests/       run-all.ts  browser-tests.ts  mock-claude-server.ts  nav-soak.browser.js
+docs/        API_MCP_GUIDE  STUDENT_GUIDE  INSTRUCTOR_MANUAL  screenshots/
+data/        (실행 시 생성, git 제외) office.db + artifacts/
+```
+
+## 작업 요령
+
+- 이벤트 종류를 추가하면: `shared/types.ts` → 발행(`server/engine.ts`, 필요하면 `shared/demoRunner.ts`) → `src/state/store.ts`의 `apply` → `src/office3d/director.ts`의 `handle` → `src/ui.ts`의 `EVENT_LABEL_KO` → `EVENT_SCHEMA.md` → 테스트.
+- 사무실 배치를 바꾸면 `src/office3d/layout.ts`만 고친다(벽·가구·좌석·문). `office.ts`와 `nav.ts`가 이 좌표를 읽는다. 바꾼 뒤 `npm test`(U01)와 `npm run test:browser`(B06)로 길찾기를 확인.
+- Claude API 호출 형태를 바꿀 때는 기억에 의존하지 말고 최신 공식 문서를 확인한다(모델 ID, `output_config`, 웹 검색 도구 버전, 베타 헤더는 자주 바뀜). 호출은 `server/llm.ts` 한 곳에만 있다. 요금표는 `server/pricing.ts`(기준일 표기).
+- 브라우저 디버깅용 전역: `window.__world`, `__director`, `__engine`, `__store`, `__layout`. `__director.debugQueues()`, `__director.debugTrace('ATLAS')`(이벤트→동작 추적), `__world.simulate(초)`.
+- 캐릭터가 엉뚱하게 움직이면 추측하지 말고 `DEBUG_TRACE=1 npx tsx tests/browser-tests.ts B01,B03` 으로 추적 로그부터 본다. 모의 서버는 실제 API보다 훨씬 빨리 응답하므로 B03은 지연 4초로 맞춰 둔다.
+- GPU 없는 환경의 헤드리스 Chromium은 `--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`가 필요하고 1~6 FPS로 매우 느리다. 시뮬레이션은 고정 간격이라 결과는 같다.
+- 이 개발 컨테이너처럼 셸에 `ANTHROPIC_BASE_URL`이 이미 설정된 환경에서는 앱이 "모의 엔드포인트"로 판단한다(실제 API 주소가 아니면 모두 모의로 표시).
+
+## 현재 상태 요약 (자세한 내용은 PROJECT_STATUS.md)
+
+- 동작·검증됨: DEMO 전 과정, LIVE 파이프라인(모의 Claude 서버 대상), REPLAY, 대표 통제·승인, 메모리, 스킬, 비용 집계, 길찾기.
+- 검증 안 됨: **실제 Anthropic API 키로의 LIVE 실행**, 실제 GPU에서의 FPS, 실사형 GLB 캐릭터 교체, n8n·Notion·Webhook 실제 전송.
+- 미충족: 실사형 고품질 캐릭터(현재 임시 모델), 첨부 사무실 이미지 반영(이미지 미수령).
+
+## 커밋
+
+- 개발 브랜치에서만 작업. `.env`, `data/`, `dist/`, `*.glb`는 커밋하지 않는다.
+- 문서의 상태 표기는 실제 실행 결과와 일치시킨다. 실행하지 않은 테스트 결과를 적지 않는다.

@@ -16,6 +16,10 @@ export const MODE_INFO: Record<RunMode, { label: string; desc: string; cls: stri
   replay: { label: 'REPLAY · 기록 재생', desc: '과거 LIVE 실행 기록을 재생 중 — 지금 실행되는 작업이 아닙니다', cls: 'mode-replay' },
 };
 
+/** LIVE against a mock/test endpoint must never read as "real Claude API". */
+export const LIVE_MOCK_INFO = { label: 'LIVE · 모의 엔드포인트', desc: '테스트용 모의 서버에 연결됨 — 실제 Claude(AI) 응답이 아닙니다', cls: 'mode-live mode-mock' };
+export const modeInfo = (mode: RunMode, mock: boolean) => (mode === 'live' && mock ? LIVE_MOCK_INFO : MODE_INFO[mode]);
+
 export const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('ko-KR', { hour12: false });
 export const fmtDate = (iso: string) => new Date(iso).toLocaleString('ko-KR', { hour12: false });
 export const fmtUsd = (n: number) => `$${(n ?? 0).toFixed(n > 0 && n < 0.01 ? 4 : 3)}`;
