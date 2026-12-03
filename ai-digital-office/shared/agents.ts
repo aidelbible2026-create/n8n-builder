@@ -48,6 +48,18 @@ const COMMON_RULES = `
 - 결과물은 다른 직원이 재사용할 수 있도록 제목(#), 소제목(##), 목록을 활용한 Markdown으로 작성한다.
 - 이메일 발송, 외부 게시, 결제, 파일 삭제 등 외부 작업은 직접 수행하지 말고 "대표 승인 필요 작업"으로 제안만 한다.`;
 
+/** The human CEO (the user). Shown in the 3D office at the CEO desk; never an AI agent. */
+export const CEO_PROFILE: { name: string; titleKo: string; titleEn: string; org: string; appearance: Appearance } = {
+  name: '양일동',
+  titleKo: '대표이사',
+  titleEn: 'CEO',
+  org: 'AI디지털미래교육연구소',
+  appearance: {
+    gender: 'male', height: 1.78, build: 1.03, skin: '#dcb292', hairStyle: 'short_side', hairColor: '#17130f',
+    top: '#f1f3f6', jacket: '#1f2a44', bottom: '#1f2a44', skirt: false, shoes: '#15100c', glasses: false, accent: '#eab308', faceWidth: 1.02,
+  },
+};
+
 export const AGENTS: Record<AgentId, AgentProfile> = {
   ATLAS: {
     id: 'ATLAS',

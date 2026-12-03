@@ -38,7 +38,6 @@ interface AgentQ {
 }
 
 const WORK_ACT: Record<AgentId, Activity> = { ATLAS: 'typing', LUMI: 'typing', NOAH: 'typing', CODE: 'typing', PIXEL: 'typing', CHECK: 'reading' };
-const CEO_HEAD = new THREE.Vector3(CEO_SEAT.x, 1.2, CEO_SEAT.z);
 
 export class Director {
   private q = {} as Record<AgentId, AgentQ>;
@@ -63,6 +62,18 @@ export class Director {
     drawMeetingDisplay(world.office.meetingDisplay, { title: '회의실 대기 중', agenda: '진행 중인 회의 없음', lines: [], mode: 'demo' });
   }
 
+  private ceoHead = () => this.world.ceo.headWorldPosition(new THREE.Vector3());
+  /**
+   * The CEO avatar is the user. It only reacts to things the user really did or that really reached them
+   * (an instruction given, a report / approval request arriving, an approval decided) — it never starts work.
+   */
+  private ceoReact(activity: 'idle' | 'talking' | 'listening' | 'reading', lookAt: AgentId | null, seconds = 0) {
+    const ceo = this.world.ceo;
+    ceo.command({ spot: CEO_SEAT, activity, lookAt: lookAt ? this.head(lookAt) : null });
+    if (activity === 'talking' && seconds) ceo.talk(seconds);
+    this.ceoIdleAt = seconds ? this.t + seconds : Infinity;
+  }
+  private ceoIdleAt = Infinity;
   private head(id: AgentId) { return () => this.world.chars[id].headWorldPosition(new THREE.Vector3()); }
 
   private push(id: AgentId, task: VisualTask, replace = false) {
@@ -112,6 +123,7 @@ export class Director {
   /** Called every frame from the render loop owner. */
   tick(dt: number) {
     this.t += dt;
+    if (this.t >= this.ceoIdleAt) { this.ceoIdleAt = Infinity; this.world.ceo.command({ spot: CEO_SEAT, activity: 'idle', lookAt: null }); }
     for (const id of AGENT_IDS) {
       const Q = this.q[id];
       // running behind the real work events → keep conversations short and walk briskly (never skip or teleport)
@@ -169,7 +181,7 @@ export class Director {
       case 'TASK_RECEIVED': {
         this.runActive = true;
         this.visitSlots.clear();
-        this.push('ATLAS', { spot: CEO_VISIT[0], activity: 'listening', dwell: 3, lookAt: CEO_HEAD, onArrive: () => this.world.chars.ATLAS.nod() }, true);
+        this.push('ATLAS', { spot: CEO_VISIT[0], activity: 'listening', dwell: 3, lookAt: this.ceoHead, onArrive: () => { this.ceoReact('talking', 'ATLAS', 3); this.world.chars.ATLAS.nod(); } }, true);
         focus('ATLAS', 'ceo');
         break;
       }
@@ -317,18 +329,21 @@ export class Director {
       }
       case 'APPROVAL_REQUIRED': {
         const who = actor ?? 'ATLAS';
-        this.push(who, { spot: CEO_VISIT[0], activity: 'waiting', dwell: 1, lookAt: CEO_HEAD, onArrive: () => this.world.say(who, '대표님, 승인 부탁드립니다.', 5) });
+        this.push(who, { spot: CEO_VISIT[0], activity: 'waiting', dwell: 1, lookAt: this.ceoHead, onArrive: () => { this.world.say(who, '대표님, 승인 부탁드립니다.', 5); this.ceoReact('listening', who); } });
         focus(who, 'ceo');
         break;
       }
       case 'APPROVAL_RESOLVED': {
         const ch = this.world.chars.ATLAS;
         ch.nod();
+        this.ceoReact('talking', 'ATLAS', 2.5);
+        if (e.data?.approved) this.world.ceo.nod();
         this.world.say('ATLAS', e.data?.approved ? '승인 감사합니다.' : '반려 의견 반영하겠습니다.', 3);
         break;
       }
       case 'TASK_COMPLETED': {
         this.runActive = false;
+        this.ceoIdleAt = this.t;
         this.toDesk('ATLAS', 'idle', 0);
         for (const id of AGENT_IDS) this.q[id].idleSince = this.t;
         break;
@@ -338,7 +353,7 @@ export class Director {
           this.toDesk(actor, 'error');
         } else {
           this.runActive = false;
-          this.push('ATLAS', { spot: CEO_VISIT[0], activity: 'talking', dwell: 4, lookAt: CEO_HEAD, onArrive: () => this.world.say('ATLAS', `오류 보고: ${e.error_message ?? e.current_action}`, 7) });
+          this.push('ATLAS', { spot: CEO_VISIT[0], activity: 'talking', dwell: 4, lookAt: this.ceoHead, onArrive: () => { this.world.say('ATLAS', `오류 보고: ${e.error_message ?? e.current_action}`, 7); this.ceoReact('listening', 'ATLAS', 7); } });
           this.toDesk('ATLAS', 'idle');
           focus('ATLAS', 'ceo');
         }
@@ -347,6 +362,7 @@ export class Director {
       case 'CEO_DIRECTIVE': {
         const target = e.target_agents?.[0];
         if (target) this.world.say(target, '대표님 추가 지시 확인했습니다.', 3);
+        this.ceoReact('talking', null, 2.5);
         break;
       }
       case 'AGENT_IDLE': {

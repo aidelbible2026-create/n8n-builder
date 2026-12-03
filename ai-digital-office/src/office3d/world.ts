@@ -8,7 +8,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { AgentId } from '../../shared/types';
 import { AGENT_IDS, STATUS_LABEL_KO } from '../../shared/types';
-import { AGENTS } from '../../shared/agents';
+import { AGENTS, CEO_PROFILE } from '../../shared/agents';
 import { buildOffice, type OfficeBuild } from './office';
 import { NavGrid } from './nav';
 import { Character } from './character';
@@ -34,6 +34,9 @@ export class World {
   office: OfficeBuild;
   nav = new NavGrid();
   chars = {} as Record<AgentId, Character>;
+  /** the human CEO (the user) at the CEO desk — not an AI agent, never walks on its own */
+  ceo!: Character;
+  ceoRigKind: 'proxy' | 'glb' = 'proxy';
   labels = {} as Record<AgentId, { obj: CSS2DObject; el: HTMLDivElement; bubble: HTMLDivElement; bubbleUntil: number }>;
   private clock = new THREE.Clock();
   private raf = 0;
@@ -95,6 +98,19 @@ export class World {
       this.chars[id] = c;
       this.makeLabel(id);
     });
+    this.ceo = new Character('CEO', this.nav, 9.1, CEO_PROFILE.appearance);
+    this.ceo.placeAt(CEO_SEAT);
+    this.ceo.statusRing.visible = false;
+    this.scene.add(this.ceo.root);
+    {
+      const el = document.createElement('div');
+      el.className = 'agent-label ceo-label';
+      el.innerHTML = `<div class="al-top"><b>${CEO_PROFILE.name}</b><span class="al-title">${CEO_PROFILE.titleKo}</span></div>`;
+      const obj = new CSS2DObject(el);
+      obj.center.set(0.5, 1);
+      obj.position.set(0, 2.05, 0);
+      this.ceo.root.add(obj);
+    }
 
     // post-processing
     const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
@@ -121,6 +137,7 @@ export class World {
       out[id] = ok ? 'glb' : 'proxy';
       if (ok) c.placeAt(deskSeat(id));
     }
+    if (await this.ceo.tryLoadRealisticModel()) { this.ceoRigKind = 'glb'; this.ceo.placeAt(CEO_SEAT); }
     return out;
   }
 
@@ -178,6 +195,7 @@ export class World {
   // ───────────────────────── cameras
   setCameraMode(mode: CameraMode, agent: AgentId | null = this.follow) {
     this.cameraMode = mode;
+    this.ceo.root.visible = mode !== 'ceo_fp'; // first-person view: do not look out of our own head
     this.follow = agent;
     this.controls.enabled = true;
     this.controls.enablePan = mode === 'free' || mode === 'overview';
@@ -279,7 +297,7 @@ export class World {
     const simTotal = Math.min(2.5, real) * this.timeScale;
     const steps = Math.max(1, Math.ceil(simTotal / 0.04));
     const h = simTotal / steps;
-    const list = AGENT_IDS.map((id) => this.chars[id]);
+    const list = [...AGENT_IDS.map((id) => this.chars[id]), this.ceo];
     for (let i = 0; i < steps; i++) {
       this.onTick(h);
       for (const c of list) c.update(h, list, this.camera);
@@ -336,7 +354,7 @@ export class World {
 
   /** Test/debug helper: advance the simulation without rendering (used by the navigation soak test). */
   simulate(seconds: number, h = 0.04, onStep?: () => void) {
-    const list = AGENT_IDS.map((id) => this.chars[id]);
+    const list = [...AGENT_IDS.map((id) => this.chars[id]), this.ceo];
     for (let t = 0; t < seconds; t += h) {
       this.onTick(h);
       for (const c of list) c.update(h, list, this.camera);

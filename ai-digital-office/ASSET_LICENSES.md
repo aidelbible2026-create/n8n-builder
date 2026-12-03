@@ -6,20 +6,30 @@
 
 | 항목 | 현재 상태 | 출처 | 라이선스 |
 |---|---|---|---|
-| AI 직원 6명 (ATLAS·LUMI·NOAH·CODE·PIXEL·CHECK) | **임시 3D 모델(PROXY)** | 이 저장소의 코드로 생성 (`src/office3d/humanoid.ts`) — 외부 파일 없음 | 저장소 코드와 동일 |
-| 대표(CEO) | 캐릭터 없음 — 대표는 사용자 본인 (대표실 의자 + "대표 시점" 카메라) | — | — |
-| 실사형 캐릭터 GLB | **미탑재** | — | — |
+| 대표 양일동 + AI 직원 6명 (ATLAS·LUMI·NOAH·CODE·PIXEL·CHECK) | **실사형 3D 모델(GLB) 7종 탑재** — `public/assets/characters/*.glb` | Microsoft Rocketbox Avatar Library (https://github.com/microsoft/Microsoft-Rocketbox) 의 성인 아바타를 변환·보정 | **MIT License** © 2020 Microsoft (사용·수정·재배포 허용, 저작권 고지 유지) |
+| 임시 3D 모델(PROXY) | GLB를 읽지 못할 때만 쓰는 대체 모델 | 이 저장소의 코드로 생성 (`src/office3d/humanoid.ts`) | 저장소 코드와 동일 |
+
+### 캐릭터별 원본 (변환 스크립트: `tools/characters/`, 배역표: `tools/characters/cast.json`)
+
+| 캐릭터 | 몸·옷·머리 모양 원본 | 얼굴 피부 텍스처 원본 |
+|---|---|---|
+| 대표 양일동 | Business_Male_02 | Male_Adult_09 |
+| ATLAS | Business_Male_01 | Business_Male_02 |
+| NOAH | Business_Male_06 | Business_Male_02 + Male_Adult_09 (50:50) |
+| CODE | Male_Adult_10 | 자체 |
+| LUMI | Female_Adult_05 | Female_Adult_03 |
+| PIXEL | Female_Adult_11 | 자체 |
+| CHECK | Business_Female_04 | Female_Adult_11 + Female_Adult_03 (50:50) |
+
+적용한 보정(텍스처만 수정, 메시·뼈대는 원본 그대로): 눈동자 짙은 갈색, 머리색 어둡게, 얼굴 피부 텍스처 혼합, 피부 잔주름 완화, 2048→1024~2048 px 축소·JPEG/PNG 변환.
 
 ### 정직한 고지
 
-- 지시서가 요구한 **"실제 인간과 유사한 고품질 3D 실사형 캐릭터"는 아직 충족되지 않았습니다.**
-  현재 캐릭터는 사람의 비율·관절·머리 모양·복장·얼굴(눈 깜박임, 입 움직임)을 가진 **코드 생성 모델**이며,
-  박스/캡슐 로봇이나 픽셀 캐릭터는 아니지만 사진 수준의 실사 캐릭터도 아닙니다.
-- 화면에는 항상 "임시 3D 모델(PROXY) N명 · 실사형 캐릭터 미탑재"가 표시됩니다.
-- 사유: 이 개발 환경에는 ① 재배포 가능한 라이선스의 실사형 한국인 직장인 캐릭터 6종이 없고,
-  ② Mixamo/Character Creator/MetaHuman 등은 계정 로그인과 라이선스 동의, 일부는 결제가 필요해
-  대표 승인 없이 진행할 수 없으며, ③ 해당 원본 파일은 공개 저장소 재배포가 금지되어 있기 때문입니다.
-- 교체 방법은 `public/assets/characters/README.md` 참고 (GLB 6개를 넣으면 자동 교체, 애니메이션 시스템 공용).
+- 이 모델들은 **사진 텍스처를 쓴 실사형(2010년대 게임 품질, 캐릭터당 삼각형 약 8천 개)** 이며, 영화·MetaHuman 수준의 초실사는 아닙니다.
+- Rocketbox에는 한국인 전용 얼굴이 없습니다. 동아시아인 얼굴 텍스처를 골라 입히고 눈·머리색을 보정해 **한국인 인상에 가깝게** 만든 것이며, 실제 한국인을 스캔한 모델이 아닙니다. 실존 인물을 본뜬 얼굴도 아닙니다.
+- Mixamo는 Adobe 계정 로그인이 필요하고 이 개발 환경에서 접속이 차단되어 사용하지 못했습니다.
+- 유료 에셋·유료 AI 생성은 사용하지 않았습니다(사용 시 대표 승인 필요).
+- 더 높은 품질의 캐릭터로 바꾸는 방법은 `public/assets/characters/README.md` 참고.
 
 ### 실사형 캐릭터 확보 후보 (대표 결정 필요)
 

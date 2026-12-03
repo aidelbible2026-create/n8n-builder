@@ -36,6 +36,10 @@ export interface FaceRig {
   mouth?: THREE.Object3D;
   lids?: THREE.Object3D[];
   jawMorph?: { mesh: THREE.Mesh; index: number };
+  /** jaw bone of a GLB rig (rotated about the model X axis to open the mouth) */
+  jawBone?: { bone: THREE.Object3D; restLocal: THREE.Quaternion; restWorld: THREE.Quaternion; restWorldInv: THREE.Quaternion };
+  /** upper-eyelid bones of a GLB rig (moved down to blink) */
+  lidBones?: { bone: THREE.Object3D; rest: THREE.Vector3; parent: THREE.Object3D }[];
 }
 
 export interface HumanoidRig {
@@ -369,9 +373,36 @@ function finalizeRig(kind: HumanoidRig['kind'], root: THREE.Group, bones: Record
   return { kind, root, bones, restLocal, restWorld, restWorldInv, hipsRestModel, hipsParentInv, standingHipY: hipsRestModel.y, height, face, props, pickables };
 }
 
-// ───────────────────────────── GLB loader (Mixamo-standard rigs)
+// ───────────────────────────── GLB loader (Mixamo-standard or 3ds Max Biped rigs)
+/** 3ds Max "Biped" names (Microsoft Rocketbox avatars). GLTFLoader turns spaces into underscores. */
+const BIPED: Record<BoneName, string[]> = {
+  hips: ['Bip01_Pelvis'], spine: ['Bip01_Spine'], chest: ['Bip01_Spine2', 'Bip01_Spine1'], neck: ['Bip01_Neck'], head: ['Bip01_Head'],
+  lUpperArm: ['Bip01_L_UpperArm'], lForeArm: ['Bip01_L_Forearm'], lHand: ['Bip01_L_Hand'],
+  rUpperArm: ['Bip01_R_UpperArm'], rForeArm: ['Bip01_R_Forearm'], rHand: ['Bip01_R_Hand'],
+  lThigh: ['Bip01_L_Thigh'], lShin: ['Bip01_L_Calf'], lFoot: ['Bip01_L_Foot'],
+  rThigh: ['Bip01_R_Thigh'], rShin: ['Bip01_R_Calf'], rFoot: ['Bip01_R_Foot'],
+};
+
 const loader = new GLTFLoader();
 const glbCache = new Map<string, Promise<THREE.Group | null>>();
+
+function rootSpacePos(o: THREE.Object3D, rootInv: THREE.Matrix4, out = new THREE.Vector3()) {
+  return out.setFromMatrixPosition(o.matrixWorld).applyMatrix4(rootInv);
+}
+
+/** Rotate `bone` (about its own origin) so that the direction bone→child points along `target` (root space). */
+function aimBone(root: THREE.Object3D, bone: THREE.Object3D, child: THREE.Object3D, target: THREE.Vector3) {
+  root.updateMatrixWorld(true);
+  const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const dir = rootSpacePos(child, rootInv).sub(rootSpacePos(bone, rootInv));
+  if (dir.lengthSq() < 1e-8) return;
+  const qAlign = new THREE.Quaternion().setFromUnitVectors(dir.normalize(), target);
+  const m = new THREE.Matrix4(), p = new THREE.Vector3(), s = new THREE.Vector3();
+  const qBone = new THREE.Quaternion(), qParent = new THREE.Quaternion();
+  m.multiplyMatrices(rootInv, bone.matrixWorld).decompose(p, qBone, s);
+  m.multiplyMatrices(rootInv, bone.parent!.matrixWorld).decompose(p, qParent, s);
+  bone.quaternion.copy(qParent.invert().multiply(qAlign).multiply(qBone));
+}
 
 export function loadGlbHumanoid(url: string, ap: Appearance): Promise<HumanoidRig | null> {
   if (!glbCache.has(url)) {
@@ -388,23 +419,51 @@ export function loadGlbHumanoid(url: string, ap: Appearance): Promise<HumanoidRi
     const found = {} as Record<BoneName, THREE.Object3D>;
     const all: THREE.Object3D[] = [];
     model.traverse((o) => all.push(o));
+    const byName = (nm: string) => all.find((x) => x.name === nm);
+    const biped = !!byName('Bip01_Pelvis');
     for (const n of BONES) {
-      for (const cand of MIXAMO[n]) {
-        const o = all.find((x) => x.name.replace(/^mixamorig[:_]?/i, '') === cand);
+      for (const cand of (biped ? BIPED : MIXAMO)[n]) {
+        const o = biped ? byName(cand) : all.find((x) => x.name.replace(/^mixamorig[:_]?/i, '') === cand);
         if (o) { found[n] = o; break; }
       }
       if (!found[n]) { console.warn(`[humanoid] ${url}: bone ${n} not found, falling back to proxy`); return null; }
     }
-    // put model into a root group and normalise height
     const root = new THREE.Group();
     root.name = 'humanoid-glb';
     root.add(model);
-    model.updateMatrixWorld(true);
+    root.updateMatrixWorld(true);
+
+    // Biped quirk: thighs hang off the spine and clavicles off the neck. Re-parent (keeping world
+    // transforms, so the skin bind pose stays valid) to the usual humanoid hierarchy.
+    if (biped) {
+      found.hips.attach(found.lThigh); found.hips.attach(found.rThigh);
+      for (const side of ['L', 'R']) { const c = byName(`Bip01_${side}_Clavicle`); if (c) found.chest.attach(c); }
+    }
+    // The animation code assumes: facing +Z, left arm on +X.
+    const rootInv0 = new THREE.Matrix4().copy(root.matrixWorld).invert();
+    if (rootSpacePos(found.lUpperArm, rootInv0).x < rootSpacePos(found.rUpperArm, rootInv0).x) model.rotation.y += Math.PI;
+    // Normalise an A-pose (or anything else) to the T-pose the pose code is written against.
+    const X = new THREE.Vector3(1, 0, 0), NX = new THREE.Vector3(-1, 0, 0), DOWN = new THREE.Vector3(0, -1, 0);
+    aimBone(root, found.lUpperArm, found.lForeArm, X); aimBone(root, found.lForeArm, found.lHand, X);
+    aimBone(root, found.rUpperArm, found.rForeArm, NX); aimBone(root, found.rForeArm, found.rHand, NX);
+    aimBone(root, found.lThigh, found.lShin, DOWN); aimBone(root, found.lShin, found.lFoot, DOWN);
+    aimBone(root, found.rThigh, found.rShin, DOWN); aimBone(root, found.rShin, found.rFoot, DOWN);
+    for (const [hand, side, t] of [[found.lHand, 'L', X], [found.rHand, 'R', NX]] as [THREE.Object3D, string, THREE.Vector3][]) {
+      const mid = byName(`Bip01_${side}_Finger2`) ?? all.find((x) => new RegExp(`^(mixamorig[:_]?)?${side === 'L' ? 'Left' : 'Right'}HandMiddle1$`, 'i').test(x.name));
+      if (mid) aimBone(root, hand, mid, t);
+    }
+    root.updateMatrixWorld(true);
+
+    // height: measured on the skeleton (head top ≈ head bone + 11 % of the head height above the floor)
+    const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+    const footY = Math.min(rootSpacePos(found.lFoot, rootInv).y, rootSpacePos(found.rFoot, rootInv).y);
     const box = new THREE.Box3().setFromObject(model);
-    const h = box.max.y - box.min.y || 1;
+    const h = (box.max.y - box.min.y) || (rootSpacePos(found.head, rootInv).y - footY) * 1.16 || 1;
     const sc = ap.height / h;
     model.scale.multiplyScalar(sc);
     model.position.y -= box.min.y * sc;
+    root.updateMatrixWorld(true);
+
     const pickables: THREE.Object3D[] = [];
     let jawMorph: FaceRig['jawMorph'];
     model.traverse((o) => {
@@ -412,6 +471,11 @@ export function loadGlbHumanoid(url: string, ap: Appearance): Promise<HumanoidRi
       if (m.isMesh) {
         m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
         pickables.push(m);
+        for (const mat of (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[]) {
+          mat.envMapIntensity = 0.7;
+          if (mat.alphaTest > 0) { mat.alphaToCoverage = true; mat.side = THREE.DoubleSide; }
+          if (mat.normalScale) mat.normalScale.set(0.8, 0.8);
+        }
         const dict = m.morphTargetDictionary;
         if (dict && !jawMorph) {
           const k = Object.keys(dict).find((x) => /jawOpen|mouthOpen|viseme_aa/i.test(x));
@@ -419,6 +483,17 @@ export function loadGlbHumanoid(url: string, ap: Appearance): Promise<HumanoidRi
         }
       }
     });
-    return finalizeRig('glb', root, found, ap.height, { jawMorph }, {}, pickables);
+    // jaw / eyelid bones (Rocketbox): talking and blinking without morph targets
+    const face: FaceRig = { jawMorph };
+    const jaw = byName('Bip01_MJaw');
+    if (jaw) {
+      const q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3();
+      new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().copy(root.matrixWorld).invert(), jaw.matrixWorld).decompose(p, q, s);
+      face.jawBone = { bone: jaw, restLocal: jaw.quaternion.clone(), restWorld: q.clone(), restWorldInv: q.clone().invert() };
+    }
+    const lids = ['L', 'R'].map((sd) => byName(`Bip01_${sd}EyeBlinkTop`)).filter(Boolean) as THREE.Object3D[];
+    if (lids.length === 2) face.lidBones = lids.map((b) => ({ bone: b, rest: b.position.clone(), parent: b.parent! }));
+    const rig = finalizeRig('glb', root, found, ap.height, face, {}, pickables);
+    return rig;
   });
 }

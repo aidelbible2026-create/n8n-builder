@@ -231,6 +231,7 @@ const _qe = new THREE.Quaternion();
 const _eu = new THREE.Euler();
 const _qb = new THREE.Quaternion();
 const _v = new THREE.Vector3();
+const _m = new THREE.Matrix4();
 
 export function applyPose(rig: HumanoidRig, pose: Pose, seatY: number) {
   for (const n of BONES) {
@@ -265,9 +266,21 @@ export function applyPose(rig: HumanoidRig, pose: Pose, seatY: number) {
     const { mesh, index } = rig.face.jawMorph;
     if (mesh.morphTargetInfluences) mesh.morphTargetInfluences[index] = pose.mouthOpen * 0.6;
   }
+  if (rig.face.jawBone) {
+    const j = rig.face.jawBone;
+    _qe.setFromAxisAngle(_v.set(1, 0, 0), pose.mouthOpen * 0.22);
+    j.bone.quaternion.copy(j.restLocal).multiply(j.restWorldInv).multiply(_qe).multiply(j.restWorld);
+  }
 }
 
 export function applyBlink(rig: HumanoidRig, blink: number) {
+  if (rig.face.lidBones) {
+    // move the upper-lid bones straight down (world space) by ~9 mm of a 1.7 m person
+    for (const l of rig.face.lidBones) {
+      _v.set(0, -0.0052 * rig.height * blink, 0).applyMatrix4(_m.copy(l.parent.matrixWorld).invert().setPosition(0, 0, 0));
+      l.bone.position.copy(l.rest).add(_v);
+    }
+  }
   if (!rig.face.lids) return;
   for (const l of rig.face.lids) l.scale.y = 0.15 + blink * 0.95;
 }

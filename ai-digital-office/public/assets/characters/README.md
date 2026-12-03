@@ -1,47 +1,40 @@
-# 실사형 3D 캐릭터 넣는 곳
+# 실사형 3D 캐릭터
 
-이 폴더에 아래 이름의 GLB 파일을 넣으면, 앱이 시작될 때 자동으로 **임시 3D 모델(PROXY)** 대신 사용합니다.
-(환경설정 탭 → "실사형 모델 다시 불러오기" 버튼으로도 다시 읽습니다.)
+이 폴더의 GLB 7개가 사무실에 등장하는 사람들입니다. 앱이 시작될 때 자동으로 읽습니다.
 
-| 파일 이름 | 직원 | 권장 외형 |
+| 파일 | 인물 | 원본 (Microsoft Rocketbox, MIT) |
 |---|---|---|
-| `ATLAS.glb` | 총괄실장 (남) | 30대 중·후반, 정장 |
-| `LUMI.glb` | 연구팀장 (여) | 30대 초반, 비즈니스 캐주얼 |
-| `NOAH.glb` | 행정팀장 (남) | 30대 중반, 셔츠·슬랙스 |
-| `CODE.glb` | 기술팀장 (남) | 30대 초반, 스마트 캐주얼 |
-| `PIXEL.glb` | 콘텐츠팀장 (여) | 20대 후반~30대 초반 |
-| `CHECK.glb` | 품질관리팀장 (여) | 30대 중·후반, 정장 |
+| `CEO.glb` | 대표이사 양일동 (남) | Business_Male_02 + 얼굴 보정 |
+| `ATLAS.glb` | 총괄실장 (남) | Business_Male_01 + 얼굴 보정 |
+| `NOAH.glb` | 행정팀장 (남) | Business_Male_06 + 얼굴 보정 |
+| `CODE.glb` | 기술팀장 (남) | Male_Adult_10 |
+| `LUMI.glb` | 연구팀장 (여) | Female_Adult_05 + 얼굴 보정 |
+| `PIXEL.glb` | 콘텐츠팀장 (여) | Female_Adult_11 |
+| `CHECK.glb` | 품질관리팀장 (여) | Business_Female_04 + 얼굴 보정 |
 
-일부만 넣어도 됩니다. 없는 직원은 임시 모델로 표시되고, 이름표에 "임시 모델"이라고 계속 표시됩니다.
+- 파일이 없거나 읽지 못한 인물은 코드로 만든 **임시 3D 모델(PROXY)** 로 표시되고 화면에 그렇게 표기됩니다.
+- 다시 만들기: `tools/characters/build.sh <Microsoft-Rocketbox 저장소 경로>` (배역은 `tools/characters/cast.json`에서 변경).
+- 품질 한계: 사진 텍스처 기반의 실사형(게임 품질)이며 초실사·한국인 스캔 모델은 아닙니다. 자세한 고지는 `ASSET_LICENSES.md`.
 
-## 파일 조건
+## 다른 캐릭터로 바꾸려면
 
-- 형식: **GLB (glTF 2.0 binary)**, 스킨드 메시 + 본(skeleton) 포함, T-pose 또는 A-pose
-- 본 이름: **Mixamo 표준** (`mixamorig:Hips`, `Spine`, `Spine1`, `Spine2`, `Neck`, `Head`,
-  `LeftShoulder`, `LeftArm`, `LeftForeArm`, `LeftHand`, `LeftUpLeg`, `LeftLeg`, `LeftFoot`, 오른쪽 동일).
-  `mixamorig:` 접두어는 있어도 없어도 됩니다. 필수 본이 하나라도 없으면 그 직원은 임시 모델로 되돌아갑니다(콘솔에 사유 출력).
-- 정면이 +Z, 위가 +Y. 키는 자동으로 직원 설정 키에 맞춰집니다.
-- 애니메이션 클립은 **필요 없습니다.** 걷기·앉기·타이핑·말하기 등은 앱의 절차적 애니메이션 시스템이 본을 직접 움직입니다.
-- 얼굴에 `jawOpen` / `mouthOpen` / `viseme_aa` 모프 타깃이 있으면 말할 때 입이 움직입니다(없어도 동작).
-- 권장: 캐릭터당 삼각형 5만 개 이하, 텍스처 2K 이하 (강의실 노트북 성능 고려).
+같은 이름의 GLB로 덮어쓰면 됩니다. 조건:
 
-## 만드는 방법 (예)
-
-1. **Reallusion Character Creator / ActorCore**, **MetaHuman → Blender**, **Daz → Blender**, **Ready Player Me** 등에서 사실적인 한국인 직장인 캐릭터 제작
-2. Mixamo(https://www.mixamo.com)에 FBX 업로드 → 자동 리깅 → "T-pose, With Skin"으로 다운로드
-3. Blender에서 FBX 가져오기 → glTF 2.0(.glb)로 내보내기 → 위 이름으로 이 폴더에 저장
+- **GLB (glTF 2.0 binary)**, 스킨드 메시 + 뼈대 포함, T-pose 또는 A-pose (A-pose는 자동으로 T-pose로 보정)
+- 뼈 이름: **Mixamo 표준**(`mixamorig:Hips`, `Spine`, `Spine2`, `Neck`, `Head`, `LeftArm`, `LeftForeArm`, `LeftHand`, `LeftUpLeg`, `LeftLeg`, `LeftFoot` …) 또는 **3ds Max Biped**(`Bip01 Pelvis` …).
+  필수 뼈가 없으면 그 인물은 임시 모델로 되돌아갑니다(콘솔에 사유 출력).
+- 애니메이션 클립은 필요 없습니다. 걷기·앉기·타이핑·말하기는 앱이 뼈를 직접 움직입니다.
+- 권장: 캐릭터당 삼각형 5만 개 이하, 텍스처 2K 이하.
 
 ## 라이선스 주의 (중요)
 
-- 이 저장소에는 **캐릭터 GLB 파일이 포함되어 있지 않습니다.** `.gitignore`가 `*.glb`, `*.gltf`를 제외합니다.
-- Mixamo·Character Creator·MetaHuman 등의 캐릭터는 **원본 파일 재배포가 금지**되는 경우가 대부분입니다.
-  직접 받은 파일을 본인 PC의 이 폴더에만 두고, 공개 저장소에 올리지 마세요.
+- 이 폴더에 들어 있는 7개 파일은 **MIT 라이선스(© 2020 Microsoft, Microsoft Rocketbox Avatar Library)** 원본을 변환한 것이라 저장소에 포함해 배포할 수 있습니다. 고지문: `LICENSE-Rocketbox.txt`.
+- Mixamo·Character Creator·MetaHuman 등에서 직접 받은 캐릭터는 **원본 재배포가 금지**되는 경우가 대부분입니다. 그런 파일로 교체했다면 공개 저장소에 올리지 마세요.
+- 실존 인물(연예인 등)의 얼굴을 본뜬 캐릭터는 당사자 동의 없이 만들거나 공개하지 마세요(초상권).
 - 유료 에셋 구매는 대표(사용자)가 직접 결정·결제합니다. 앱은 구매·결제를 수행하지 않습니다.
 - 사용한 에셋은 프로젝트 루트의 `ASSET_LICENSES.md`에 기록해 두세요.
 
 ## 검증 상태
 
-GLB 교체 경로(본 매핑·키 정규화·그림자·선택)는 **코드로 구현되어 있으나, 이 저장소의 개발 환경에는 사용 가능한 라이선스의
-실사형 캐릭터 파일이 없어 실제 GLB로는 테스트하지 못했습니다(TEST_REPORT.md: NOT TESTED).**
-처음 넣은 모델에서 팔·다리 각도가 어색하면 리그의 기본 자세(rest pose) 차이 때문이므로 `src/office3d/humanoid.ts`의
-`loadGlbHumanoid`에서 본 축 보정이 필요할 수 있습니다.
+- 7개 GLB가 실제 앱에서 로드되어 앉기·서기·걷기 자세로 표시되는 것을 헤드리스 브라우저 화면 캡처로 확인했습니다(2026-12-03).
+- 자동 테스트(`npm run test:browser`)의 전체 재실행 결과는 `TEST_REPORT.md`를 따릅니다.

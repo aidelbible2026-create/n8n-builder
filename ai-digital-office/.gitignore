@@ -3,6 +3,14 @@ dist/
 data/
 .env
 *.log
+# bundled characters are MIT (Microsoft Rocketbox) and ARE committed; anything else dropped in here stays local
 public/assets/characters/*.glb
 public/assets/characters/*.gltf
 !public/assets/characters/README.md
+!public/assets/characters/CEO.glb
+!public/assets/characters/ATLAS.glb
+!public/assets/characters/NOAH.glb
+!public/assets/characters/CODE.glb
+!public/assets/characters/LUMI.glb
+!public/assets/characters/PIXEL.glb
+!public/assets/characters/CHECK.glb

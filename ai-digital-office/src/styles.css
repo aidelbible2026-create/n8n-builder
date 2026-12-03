@@ -309,3 +309,4 @@ h4 { font-size: 14px; color: var(--muted); text-transform: none; }
 .ui-crash h1 { font-size: 28px; }
 .ui-crash pre { max-width: 800px; white-space: pre-wrap; background: #111a2e; border: 1px solid var(--line); border-radius: 8px; padding: 10px; color: #fca5a5; font-size: 13px; text-align: left; }
 .ui-crash button { justify-self: center; font-size: 18px; padding: 10px 22px; }
+.agent-label.ceo-label { --accent: #eab308; cursor: default; pointer-events: none; }

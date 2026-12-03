@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AgentId } from '../../shared/types';
-import { AGENTS } from '../../shared/agents';
+import { AGENTS, type Appearance } from '../../shared/agents';
 import { createProxyHumanoid, loadGlbHumanoid, type HumanoidRig } from './humanoid';
 import { ACTIVITIES, type Activity, type AnimState, applyBlink, applyPose, newAnimState, synthesize } from './pose';
 import type { Spot } from './layout';
@@ -27,7 +27,8 @@ const TURN_RATE = 4.0; // rad/s
 const SIT_TIME = 1.1;
 
 export class Character {
-  readonly id: AgentId;
+  readonly id: AgentId | 'CEO';
+  readonly appearance: Appearance;
   readonly root = new THREE.Group();
   rig: HumanoidRig;
   rigKind: 'proxy' | 'glb' = 'proxy';
@@ -64,15 +65,16 @@ export class Character {
   statusRing: THREE.Mesh;
   activityNow: Activity = 'idle';
 
-  constructor(id: AgentId, private nav: NavGrid, seed: number) {
+  constructor(id: AgentId | 'CEO', private nav: NavGrid, seed: number, appearance?: Appearance) {
     this.id = id;
+    this.appearance = appearance ?? AGENTS[id as AgentId].appearance;
     this.anim = newAnimState(seed);
-    this.rig = createProxyHumanoid(AGENTS[id].appearance);
+    this.rig = createProxyHumanoid(this.appearance);
     this.root.add(this.rig.root);
     this.root.name = `agent-${id}`;
-    this.root.userData.agentId = id;
+    if (id !== 'CEO') this.root.userData.agentId = id;
     // floor rings
-    const accent = AGENTS[id].appearance.accent;
+    const accent = this.appearance.accent;
     this.selectionRing = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 48), new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.9, depthWrite: false }));
     this.selectionRing.rotation.x = -Math.PI / 2;
     this.selectionRing.position.y = 0.012;
@@ -86,7 +88,7 @@ export class Character {
 
   /** Try to swap the proxy for a realistic GLB model (public/assets/characters/<ID>.glb). */
   async tryLoadRealisticModel(baseUrl = '/assets/characters') {
-    const rig = await loadGlbHumanoid(`${baseUrl}/${this.id}.glb`, AGENTS[this.id].appearance);
+    const rig = await loadGlbHumanoid(`${baseUrl}/${this.id}.glb`, this.appearance);
     if (!rig) return false;
     this.root.remove(this.rig.root);
     this.rig = rig;
@@ -97,6 +99,7 @@ export class Character {
   }
 
   private tagPickables() {
+    if (this.id === 'CEO') return; // the CEO is the user, not a selectable AI agent
     for (const p of this.rig.pickables) p.userData.agentId = this.id;
   }
 
