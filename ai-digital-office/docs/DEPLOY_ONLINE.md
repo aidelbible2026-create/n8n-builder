@@ -86,14 +86,36 @@
 - **새 버전 반영**: Render → 서비스 → 오른쪽 위 **Manual Deploy** → **Deploy latest commit** 을 누릅니다. (저장소에 새 내용이 올라와도 자동으로 다시 올라가지 않는 것을 확인했습니다.)
 - 로그인은 12시간 유지됩니다. 같은 곳에서 대표 비밀번호를 8번(회원 코드는 30번) 틀리면 10분 동안 그 로그인이 잠깁니다.
 
-## 7. 온라인에서 LIVE(실제 AI)를 쓰고 싶다면 — 비용이 듭니다
+## 7. 온라인에서 LIVE(실제 AI)와 실무 스튜디오를 쓰려면 — 비용이 듭니다
 
-기본 설정에는 **API 키가 없어서 LIVE가 꺼져 있고 비용이 0원**입니다. DEMO·REPLAY는 키 없이 됩니다.
+기본 설정에는 **API 키가 없어서 LIVE가 꺼져 있고 비용이 0원**입니다(화면 오른쪽 위에 "API 키 없음"). DEMO·REPLAY는 키 없이 됩니다.
 
-LIVE를 켜려면 Render → Environment 에 `ANTHROPIC_API_KEY` 를 추가합니다(키는 Render 화면에만 입력).
-- LIVE 1회에 약 $0.3~0.8(추정)이 듭니다. 예산 한도(`BUDGET_PER_RUN_USD` 등)는 `.env.example` 과 같은 이름으로 Environment 에 넣을 수 있습니다.
-- LIVE는 **대표만** 시작할 수 있습니다. `MEMBER_CAN_LIVE=1` 을 넣으면 회원도 시작할 수 있지만, **코드를 아는 누구나 대표님 비용으로 AI를 실행하게 되므로 권하지 않습니다.**
-- 실제 API 키로의 LIVE는 아직 검증하지 못했습니다(TEST_REPORT.md). 먼저 내 컴퓨터에서 한 번 해 보세요.
+### 7.1 LIVE 켜기 (5분)
+
+1. <https://platform.claude.com> 에 로그인 → **API Keys → Create Key** 로 키를 만들고 복사합니다. **Billing** 에서 쓸 만큼만 충전합니다(예: $5). Claude 앱(Pro·Max) 구독과는 **별도 요금**입니다.
+2. <https://dashboard.render.com> → 서비스 **ai-digital-office** → 왼쪽 **Environment**.
+3. **Add Environment Variable** → Key `ANTHROPIC_API_KEY`, Value 에 키 붙여 넣기 → **Save, rebuild, and deploy**.
+4. 몇 분 뒤 사이트를 새로 고칩니다. 오른쪽 위가 **"서버 · LIVE 가능"** 이면 성공입니다. **도구 연동** 탭에서 "Claude · 연결됨"을 무료로 확인할 수 있습니다.
+
+- 키는 **Render 화면에만** 넣습니다. 채팅·메일·코드·이 저장소에 적지 마세요.
+- LIVE 1회에 약 $0.3~0.8(추정). 한도는 `BUDGET_PER_RUN_USD`(기본 2) · `BUDGET_DAILY_USD`(5) · `BUDGET_MONTHLY_USD`(30) 로 조절하고, 넘기 전에 대표 승인을 묻습니다.
+- LIVE는 **대표만** 시작할 수 있습니다. `MEMBER_CAN_LIVE=1` 은 회원 코드를 아는 누구나 대표님 비용으로 AI를 실행하게 하므로 권하지 않습니다.
+- **이미 만들어진 서비스**는 `render.yaml` 을 고쳐도 값 입력 창이 다시 뜨지 않습니다. 위처럼 Environment 에서 직접 추가하세요.
+- 실제 키로의 LIVE는 아직 검증하지 못했습니다(TEST_REPORT.md). 처음에는 짧은 업무로 한 번 해 보세요.
+
+### 7.2 실무 스튜디오 켜기 (영상·노션·시트·지메일·ChatGPT·n8n)
+
+| Render Environment 에 넣는 값 | 어디서 얻나 | 켜지는 것 |
+|---|---|---|
+| `HUB_URL` | n8n 워크플로 **"AI DIGITAL OFFICE 연결 허브"** → "허브 입구" 노드의 **Production URL** | Higgsfield 영상, 노션·구글시트 기록, 지메일 초안, ChatGPT 초안 |
+| `HUB_SECRET` | 내가 직접 정한 긴 암호(30자 이상). **같은 값**을 n8n "허브 입구" 노드의 Header Auth(이름 `x-hub-secret`)에도 넣습니다 | 위와 같음 |
+| `N8N_BASE_URL` · `N8N_API_KEY` | n8n 주소(예: `https://이름.app.n8n.cloud`) · n8n **Settings → n8n API → Create an API key** | n8n 워크플로 저장·시험 실행 |
+| `STUDIO_MAX_VIDEO_CREDITS` (선택) | 숫자. 기본 100 | 영상 1회 크레딧 상한 |
+
+순서: ① n8n 에서 "허브 입구" 노드에 Header Auth 만들기 → ② 워크플로 **Publish** → ③ Production URL 복사 → ④ Render 에 값 넣고 다시 배포 → ⑤ 앱 **도구 연동** 탭에서 "연결 허브 · 연결됨" 확인(무료).
+연결 허브는 앱이 보낸 암호가 맞을 때만 동작하고, 앱은 대표가 승인 창에서 [승인]을 누른 뒤에만 허브를 부릅니다.
+
+> 무료 서버는 15분 동안 접속이 없으면 잠들고, 다시 켜지면 **승인을 기다리던 작업이 사라집니다.** 실무 작업을 하는 동안에는 화면을 열어 두세요.
 
 ## 8. 안전 수칙
 

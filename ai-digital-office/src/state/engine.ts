@@ -5,6 +5,7 @@ import type { World } from '../office3d/world';
 import type { Director } from '../office3d/director';
 import { useStore } from './store';
 import { syncNamesFromServer } from './names';
+import { STUDIO_INFO, type StudioJob } from '../../shared/studio';
 
 /**
  * Client-side event hub. Exactly one source drives the office at a time:
@@ -119,6 +120,15 @@ class ClientEngine {
     const r = await api<{ id: string }>('/api/runs', { method: 'POST', body: JSON.stringify({ instruction, title, scenarioId }) });
     const S = useStore.getState();
     if (!S.run || S.run.id !== r.id) this.beginRun({ id: r.id, mode: 'live', title: title || instruction.slice(0, 60), instruction });
+    return r.id;
+  }
+
+  /** 실무 스튜디오: the server only RECEIVES the job here — it starts working after the 대표 approves (1차 승인). */
+  async startStudio(job: StudioJob) {
+    this.stopLocalSources();
+    const r = await api<{ id: string }>('/api/studio/runs', { method: 'POST', body: JSON.stringify(job) });
+    const S = useStore.getState();
+    if (!S.run || S.run.id !== r.id) this.beginRun({ id: r.id, mode: 'live', title: `${STUDIO_INFO[job.type].label} · ${job.title}`.slice(0, 60), instruction: job.brief });
     return r.id;
   }
 

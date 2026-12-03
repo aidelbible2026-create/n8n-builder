@@ -5,7 +5,7 @@ import { AGENTS, LOCATION_LABEL_KO, TOOL_LABEL_KO, agentNames } from '../../shar
 import { EVENT_EDU } from '../../shared/education';
 
 export type CameraMode = 'overview' | 'free' | 'follow' | 'closeup' | 'meeting' | 'ceo_office' | 'ceo_fp' | 'cinematic';
-export type Tab = 'monitor' | 'command' | 'projects' | 'staff' | 'meeting' | 'knowledge' | 'tools' | 'skills' | 'artifacts' | 'costs' | 'lecture' | 'settings';
+export type Tab = 'monitor' | 'command' | 'studio' | 'projects' | 'staff' | 'meeting' | 'knowledge' | 'tools' | 'skills' | 'artifacts' | 'costs' | 'lecture' | 'settings';
 
 export interface AgentLive {
   status: AgentVisualStatus;

@@ -82,6 +82,24 @@ SQLite 한 파일(`data/office.db`) + 결과물 Markdown 파일(`data/artifacts/
 | `skills` | 스킬과 버전 이력 |
 | `audit` | 감사 로그 |
 
+### 3.35 실무 스튜디오 (`server/studio.ts` · `server/hub.ts` · `server/n8nFlow.ts` · `shared/studio.ts`)
+
+`StudioRun` 은 `LiveRun` 을 물려받아 같은 이벤트·승인·예산·기록 장치를 쓰고, 파이프라인(`main()`)만 작업 종류별로 바꿉니다.
+
+```
+실무 스튜디오 탭 ─ POST /api/studio/runs ─▶ StudioRun
+   접수 ─▶ [1차 승인 studio_start] ─▶ 작업 종류별 흐름 ─▶ [2차 승인 studio_action] ─▶ 실제 실행 ─▶ 기록 ─▶ 보고
+            (이 전에는 호출 0)                          (크레딧·n8n 저장 직전)
+ video    PIXEL 기획(Claude 1회) → CHECK 규칙 점검(토큰 0) → 견적(무료) → 2차 승인 → Higgsfield 생성 1회 → 완성 확인(토큰 0) → NOAH 기록
+ case     일반 LIVE 파이프라인(계획→실행→검증→통합→최종 승인) → 최종 승인 뒤 NOAH 기록
+ workflow CODE 설계(Claude 1회) 또는 붙여 넣은 JSON(0회) → 정적 점검 → 2차 승인 → n8n 에 꺼진 상태로 저장 → 시험용 사본 실행·삭제 → (오류면 분석 1회 → 다시 승인) → 기록
+ music    ChatGPT 초안(허브, 선택) → PIXEL 완성(Claude 1회) → 규칙 점검 → [studio_input: 대표가 Suno 에서 제작·링크 입력] → 기록
+```
+
+- **연결 허브**(`server/hub.ts`): n8n 웹훅 워크플로 하나가 대표의 계정(Higgsfield MCP·노션·구글시트·지메일·OpenAI)을 갖고, 앱 서버는 `HUB_URL`·`HUB_SECRET` 만 압니다. `POST HUB_URL`(헤더 `x-hub-secret`) `{ action, … }` → `{ ok, … }`. 동작 8종: `ping` `higgsfield_quote` `higgsfield_generate` `higgsfield_status` `openai_chat` `notion_page` `sheets_append` `gmail_draft`(초안만). 기록 위치는 허브 안에 고정(노션 DB 하나·시트 하나).
+- **n8n 직접 호출**(`server/n8nFlow.ts`): 공개 REST API(`N8N_BASE_URL`·`N8N_API_KEY`)로 저장·켜기·끄기·삭제·실행 기록 조회. 저장본은 항상 꺼진 상태. 시험은 트리거를 웹훅으로 바꾼 **사본**으로 하고(안전 모드는 바깥으로 나가는 노드를 끔) 끝나면 사본을 끄고 지웁니다.
+- 비용 장치: 1차 승인 전 호출 0 · 붙여 넣은 JSON 은 AI 0회 · 작업당 AI 수정 1회 · 영상 크레딧 상한(`STUDIO_MAX_VIDEO_CREDITS`, 허브에서도 100 으로 한 번 더 제한) · 유료 단계 자동 재시도 없음 · 기존 업무당·일·월 예산.
+
 ### 3.4 API 요약
 
 | 경로 | 용도 |
@@ -96,6 +114,7 @@ SQLite 한 파일(`data/office.db`) + 결과물 Markdown 파일(`data/artifacts/
 | `GET/POST/PUT/DELETE /api/memory` | 메모리 |
 | `GET/POST/DELETE /api/skills`, `/export`, `/import`, `/from-run/:runId` | 스킬 |
 | `GET /api/costs` · `/api/connectors` · `/api/audit` | 비용 · 연결 상태 · 감사 로그 |
+| `GET /api/studio` · `POST /api/studio/runs` | 실무 스튜디오: 연결 여부·한도(비밀값 없음) · 작업 요청(대표만, 접수만 하고 1차 승인을 기다림) |
 | `GET /api/auth/me` · `POST /api/auth/login` · `POST /api/auth/logout` | 온라인 공개 모드(`ADMIN_PASSWORD` 설정 시)의 로그인. 이때 위의 모든 경로는 로그인 쿠키가 필요하고, 회원 역할은 GET만 가능(`/api/audit` 제외) — `server/auth.ts` |
 
 ## 4. 프론트엔드
@@ -148,5 +167,6 @@ SQLite 한 파일(`data/office.db`) + 결과물 Markdown 파일(`data/artifacts/
 - 사무실은 하나(동시에 LIVE 1건). 내 PC 모드는 로그인 없음. 온라인 공개 모드(`ADMIN_PASSWORD`)에서는 `server/auth.ts`가 대표/회원 두 역할을 서명 쿠키로 구분하고, 회원은 읽기와 브라우저 안 DEMO·REPLAY만 가능 — 사용자별 데이터 분리는 없음.
 - 서버를 재시작하면 진행 중이던 LIVE 실행은 이어지지 않습니다(기록은 남고 REPLAY 가능).
 - 에이전트는 "한 번의 호출로 결과물을 쓰는" 방식입니다. 코드 실행·파일 편집 같은 다단계 도구 사용은 하지 않습니다.
-- 외부 서비스 자동 연동은 n8n·Notion·Webhook 3종만 구현(모두 승인 필요). 나머지는 수동 절차로 표시합니다.
+- 외부 서비스 자동 연동: 일반 LIVE 는 n8n·Notion·Webhook 3종(모두 승인 필요). 실무 스튜디오는 연결 허브를 거쳐 Higgsfield·노션·구글시트·지메일 초안·ChatGPT, 그리고 n8n REST 를 씁니다(모두 승인 뒤). Suno 는 공개 API 가 없어 대표가 직접 만듭니다. 그 밖은 수동 절차로 표시합니다.
+- 실무 스튜디오 작업도 서버 메모리에서 진행됩니다. 승인이나 Suno 링크를 기다리는 동안 서버가 다시 켜지면(무료 Render 는 15분 무접속 시 잠듦) 그 작업은 사라집니다 — 이미 쓴 크레딧·저장한 워크플로는 각 서비스에 남습니다.
 - JS 번들이 약 1.1 MB(압축 0.3 MB)로 큰 편입니다(Three.js 포함, 분할 미적용).

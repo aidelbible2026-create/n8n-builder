@@ -63,7 +63,7 @@ export function CommandTab() {
         <label className={mode === 'live' ? 'on' : ''}>
           <input type="radio" name="mode" checked={mode === 'live'} disabled={!live} onChange={() => setMode('live')} />
           <b>LIVE</b> 실제 Claude API로 실행
-          <small>{!online ? '서버 오프라인' : !live ? (member ? '회원은 LIVE를 시작할 수 없습니다 (비용이 드는 실제 AI 실행은 대표만) — 대표가 시작한 LIVE는 이 화면에서 함께 볼 수 있습니다' : 'ANTHROPIC_API_KEY 미설정 — 환경설정 탭 참고') : '예상 비용: 1회 약 $0.3~0.8 (약 400~1,100원, 추정) · 예산 상한 초과 시 대표 승인 필요'}</small>
+          <small>{!online ? '서버 오프라인' : !live ? (member ? '회원은 LIVE를 시작할 수 없습니다 (비용이 드는 실제 AI 실행은 대표만) — 대표가 시작한 LIVE는 이 화면에서 함께 볼 수 있습니다' : '서버에 Claude API 키(ANTHROPIC_API_KEY)가 아직 없습니다 — 환경설정 탭의 "LIVE 켜는 방법"을 따라 하세요') : '예상 비용: 1회 약 $0.3~0.8 (약 400~1,100원, 추정) · 예산 상한 초과 시 대표 승인 필요'}</small>
         </label>
         <label className={mode === 'demo' ? 'on' : ''}>
           <input type="radio" name="mode" checked={mode === 'demo'} onChange={() => setMode('demo')} />

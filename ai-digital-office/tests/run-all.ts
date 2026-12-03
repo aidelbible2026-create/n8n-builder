@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startMockClaude, type MockServer } from './mock-claude-server';
+import { startMockServices } from './mock-services';
 import type { OfficeEvent } from '../shared/types';
 
 const FAKE_KEY = 'mock-not-a-real-key-000';
@@ -344,6 +345,67 @@ async function main() {
       A.setAgentName('NOAH', '박지훈');
       assert.ok(D.dialogueFor(old)[0].text.startsWith('박지훈님, '));
     } finally { A.applyAgentNames({}); }
+  });
+
+
+  await test('U09', 'n8n JSON 정적 점검: 이름 중복·끊긴 연결·차단 노드·직접 적힌 비밀키를 잡고, 안전 시험 사본은 트리거를 웹훅으로 바꾸고 바깥 노드를 끈다', async () => {
+    const F = await import('../server/n8nFlow');
+    const good = { name: '문의 접수', nodes: [
+      { name: '매일 9시', type: 'n8n-nodes-base.scheduleTrigger', typeVersion: 1.2, position: [0, 0], parameters: {} },
+      { name: '정리', type: 'n8n-nodes-base.set', typeVersion: 3.4, position: [220, 0], parameters: {} },
+      { name: '메일 초안', type: 'n8n-nodes-base.gmail', typeVersion: 2.1, position: [440, 0], parameters: {}, credentials: { gmailOAuth2: { id: '1', name: 'Gmail' } } },
+    ], connections: { '매일 9시': { main: [[{ node: '정리', type: 'main', index: 0 }]] }, 정리: { main: [[{ node: '메일 초안', type: 'main', index: 0 }]] } } };
+    const c = F.checkWorkflow(good as never);
+    assert.equal(c.ok, true, c.errors.join(' / '));
+    assert.deepEqual(c.triggers, ['매일 9시']); assert.equal(c.external.length, 1); assert.deepEqual(c.credentialTypes, ['gmailOAuth2']);
+    const bad = JSON.parse(JSON.stringify(good));
+    bad.nodes[1].name = '매일 9시';
+    assert.match(F.checkWorkflow(bad).errors.join(' '), /이름이 겹칩니다/);
+    const cut = JSON.parse(JSON.stringify(good)); cut.connections['정리'].main[0][0].node = '없는 노드';
+    assert.match(F.checkWorkflow(cut).errors.join(' '), /도착 노드가 노드 목록에 없습니다/);
+    const cmd = JSON.parse(JSON.stringify(good)); cmd.nodes[1].type = 'n8n-nodes-base.executeCommand';
+    const cc = F.checkWorkflow(cmd); assert.equal(cc.ok, false); assert.equal(cc.blocked.length, 1);
+    const key = JSON.parse(JSON.stringify(good)); key.nodes[1].parameters = { header: 'Bearer ' + 'x'.repeat(40) };
+    assert.match(F.checkWorkflow(key).errors.join(' '), /비밀키/);
+    assert.equal(F.checkWorkflow(null).ok, false); assert.equal(F.checkWorkflow({ nodes: [], connections: {} } as never).ok, false);
+    assert.equal(F.extractWorkflowJson('설명\n```json\n{"nodes":[],"connections":{}}\n```').error, '');
+    assert.match(F.extractWorkflowJson('{ nodes: ').error, /JSON 파싱 오류/);
+    // safe test copy
+    const t = F.buildTestCopy(good as never, 'safe', 'ado-test-x');
+    const hook = t.wf.nodes.find((n) => n.type === 'n8n-nodes-base.webhook')!;
+    assert.equal(hook.name, F.TEST_TRIGGER); assert.equal((hook.parameters as { path: string }).path, 'ado-test-x');
+    assert.equal(t.wf.nodes.find((n) => n.name === '매일 9시')!.type, 'n8n-nodes-base.code', 'the trigger keeps its name (connections stay valid) but becomes a pass-through');
+    assert.equal(t.wf.nodes.find((n) => n.name === '메일 초안')!.disabled, true); assert.ok(!t.wf.nodes.find((n) => n.name === '메일 초안')!.credentials);
+    assert.equal(F.checkWorkflow(t.wf).ok, true, 'the test copy is itself a valid workflow');
+    assert.ok(!(good.nodes[2] as { disabled?: boolean }).disabled, 'the original is not touched');
+    assert.ok(!F.buildTestCopy(good as never, 'real', 'p').wf.nodes.find((n) => n.name === '메일 초안')!.disabled, 'a real test leaves outside nodes on');
+    const body = F.toApiBody({ ...good, active: true, id: 'x', tags: [] } as never, '이름', { dropCredentials: true });
+    assert.deepEqual(Object.keys(body).sort(), ['connections', 'name', 'nodes', 'settings']); assert.ok(body.nodes.every((n) => !('credentials' in n)));
+    // execution reading
+    const ok = F.analyzeExecution({ id: 7, finished: true, status: 'success', data: { resultData: { runData: { a: [{}], b: [{}] } } } });
+    assert.equal(ok.status, 'success'); assert.deepEqual(ok.executed, ['a', 'b']);
+    const er = F.analyzeExecution({ id: 8, status: 'error', data: { resultData: { runData: { a: [{}] }, error: { message: 'Credentials not found', node: { name: 'b' } } } } });
+    assert.equal(er.status, 'error'); assert.equal(er.failedNode, 'b'); assert.match(er.hints.join(' '), /계정/);
+    assert.equal(F.analyzeExecution(null).status, 'none');
+  });
+
+  await test('U10', '실무 스튜디오 입력 검증: 종류·내용 확인, 선택값 정규화, 필요한 연결 계산, Suno 주소만 링크로 인정', async () => {
+    const S = await import('../shared/studio');
+    assert.ok('error' in S.normalizeStudioJob({ type: 'delete_everything', brief: '아무거나 해 줘' }));
+    assert.ok('error' in S.normalizeStudioJob({ type: 'video', brief: 'a' }));
+    assert.ok('error' in S.normalizeStudioJob({ type: 'workflow', workflow: { source: 'paste', json: '' } }));
+    assert.ok('error' in S.normalizeStudioJob({ type: 'workflow', brief: '문의 자동화 만들기', workflow: { testInput: '[1,2]' } }));
+    const v = S.normalizeStudioJob({ type: 'video', brief: '특강 홍보 영상 만들기', video: { seconds: 60, aspect: '4:3' }, record: { notion: 1, gmail: true } }) as { job: import('../shared/studio').StudioJob };
+    assert.equal(v.job.video.seconds, 5); assert.equal(v.job.video.aspect, '9:16'); assert.equal(v.job.record.notion, true);
+    assert.equal(v.job.record.gmail, false, 'gmail draft exists only for music'); assert.equal(v.job.title, '특강 홍보 영상 만들기');
+    const none = { claude: false, hub: false, n8n: false };
+    assert.equal(S.studioNeeds(v.job, none).missing.length, 2);
+    assert.equal(S.studioNeeds(v.job, { claude: true, hub: true, n8n: false }).missing.length, 0);
+    const paste = S.normalizeStudioJob({ type: 'workflow', workflow: { source: 'paste', json: '{"nodes":[{"name":"a"}],"connections":{}}', save: false, test: 'none' } }) as typeof v;
+    assert.equal(S.studioNeeds(paste.job, none).missing.length, 0, 'checking a pasted JSON needs no connection at all');
+    assert.equal(S.studioNeeds({ ...paste.job, workflow: { ...paste.job.workflow, save: true } }, none).missing.length, 1);
+    assert.deepEqual(S.parseSunoLinks('여기요 https://suno.com/song/abc-123 그리고 https://evil.example/suno.com/song/1 https://suno.com.evil.io/x'), ['https://suno.com/song/abc-123']);
+    assert.deepEqual(S.parseSunoLinks('http://suno.com/song/1 링크 없음'), []);
   });
 
   // ───────────────────────────── integration
@@ -756,6 +818,244 @@ async function main() {
       assert.equal(put.status, 403, 'even then a member cannot change the shared office');
     } finally { await appL.stop(); }
   });
+
+
+  // ───────────────────────────── 실무 스튜디오 (실제 외부 서비스 대신 모의 서비스: tests/mock-services.ts)
+  console.log('\n[3] 통합 테스트 — 실무 스튜디오 (모의 Claude + 모의 연결 허브·n8n)');
+  const svc = await startMockServices();
+  const appS = await startApp({ ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: FAKE_KEY, HUB_URL: svc.hubUrl, HUB_SECRET: svc.secret, N8N_BASE_URL: svc.n8nUrl, N8N_API_KEY: svc.apiKey }, 'appS');
+  const stS = await openStream(appS.base);
+  mock.control.latencyMs = 15; mock.control.reviseCount = 0; mock.control.meeting = false;
+  /** wait for the next approval request of this run (after event index `from`) */
+  const nextApproval = (id: string, from: number, kind?: string) => stS.waitFor((e) => ofRun(id)(e) && e.event_type === 'APPROVAL_REQUIRED' && (!kind || e.data?.kind === kind), `approval ${kind ?? ''}`, 20000, from);
+  const decide = (e: OfficeEvent, approved: boolean, comment = '') => post(appS.base, `/api/approvals/${e.data!.approval_id}`, { approved, comment });
+  const ended = (id: string, from: number) => stS.waitFor((e) => ofRun(id)(e) && e.task_id === id && (e.event_type === 'TASK_COMPLETED' || e.event_type === 'TASK_FAILED'), 'run end', 30000, from);
+  const finalOf = async (id: string) => { const arts = await j<{ id: string; title: string }[]>(appS.base, `/api/artifacts?run=${id}`); return (await j<{ content: string }>(appS.base, `/api/artifacts/${arts.find((a) => a.title === '최종 보고')!.id}`)).content; };
+
+  await test('I19', '스튜디오·영상: 1차 승인 전에는 AI·외부 호출 0, 견적 뒤 2차 승인, 수정 요청은 1회만, 승인 뒤 영상 생성은 정확히 1번(크레딧 상한 전달), 노션·시트 기록, 결과 링크', async () => {
+    const info = await j(appS.base, '/api/studio');
+    assert.deepEqual(info.connections, { claude: true, hub: true, n8n: true }); assert.ok(!JSON.stringify(info).includes(svc.secret) && !JSON.stringify(info).includes(svc.apiKey));
+    const from = stS.events.length, n0 = mock.requests.length, c0 = svc.calls.length;
+    const { id } = await post(appS.base, '/api/studio/runs', { type: 'video', title: '특강 홍보 쇼츠', brief: '2학기 AI 특강 모집 홍보 쇼츠를 만들어 줘 (스튜디오 테스트 1)', video: { seconds: 5, aspect: '9:16' }, record: { notion: true, sheet: true } });
+    await post(appS.base, '/api/studio/runs', { type: 'music', brief: '동시에 두 건은 안 된다 (테스트)' }, 409);
+    const a1 = await nextApproval(id, from, 'studio_start');
+    await sleep(500);
+    assert.equal(mock.requests.length, n0, 'an AI call was made before the 1차 승인');
+    assert.equal(svc.calls.length, c0, 'an outside service was called before the 1차 승인');
+    assert.match(String(a1.data!.detail), /아무것도 실행하지 않습니다/);
+    await decide(a1, true);
+    const a2 = await nextApproval(id, stS.events.indexOf(a1) + 1, 'studio_action');
+    assert.equal(a2.data!.credits, 35); assert.equal(a2.data!.revisable, true); assert.match(String(a2.data!.detail), /35 크레딧/);
+    assert.equal(mock.requests.length, n0 + 1, 'exactly one Claude call for the plan');
+    assert.equal(svc.hub('higgsfield_quote').length, 1); assert.equal(svc.hub('higgsfield_generate').length, 0, 'video generated before the 2차 승인');
+    await decide(a2, false, '더 밝은 낮 분위기로');
+    const a3 = await nextApproval(id, stS.events.indexOf(a2) + 1, 'studio_action');
+    assert.equal(a3.data!.revisable, false, 'only one revision round'); assert.match(String(a3.data!.detail), /revised/);
+    assert.equal(mock.requests.length, n0 + 2); assert.match(mock.requests[mock.requests.length - 1].user, /더 밝은 낮 분위기로/);
+    assert.equal(svc.hub('higgsfield_generate').length, 0);
+    await decide(a3, true);
+    const end = await ended(id, from);
+    assert.equal(end.event_type, 'TASK_COMPLETED', end.error_message ?? '');
+    const gen = svc.hub('higgsfield_generate');
+    assert.equal(gen.length, 1, 'the paid step must run exactly once'); assert.equal(gen[0].body.max_credits, 35); assert.equal(gen[0].body.seconds, 5); assert.equal(gen[0].body.aspect, '9:16');
+    assert.ok(svc.hub('higgsfield_status').length >= 2, 'polled until completed');
+    assert.equal(svc.hub('notion_page').length, 1);
+    const row = svc.hub('sheets_append')[0].body.row; assert.equal(row['요청ID'], id); assert.match(row['영상URL'], /mock-video/); assert.equal(row['예상크레딧'], 35);
+    assert.match(await finalOf(id), /\[완성된 영상 보기\]\(https:\/\/example\.com\/mock-video\//);
+    assert.ok((end.data!.links as { url: string }[]).some((l) => /mock-video/.test(l.url)));
+    const evs = stS.events.slice(from).filter(ofRun(id)); evs.forEach(assertEventSchema);
+    assert.ok(evs.every((e) => e.mode === 'live')); assert.deepEqual(evs[evs.length - 1].progress, { done: 4, total: 4 });
+    const aud = await j<{ action: string; approved_by: string | null }[]>(appS.base, '/api/audit');
+    assert.equal(aud.find((a) => a.action === 'hub.higgsfield_generate')!.approved_by, 'CEO');
+    assert.ok(!JSON.stringify(stS.events).includes(svc.secret) && !JSON.stringify(aud).includes(svc.secret), 'the hub secret leaked into events or the audit log');
+  });
+
+  await test('I20', '스튜디오·영상 안전장치: 1차 취소 → AI 호출 0, 견적이 상한을 넘으면 승인 요청 없이 중단, 2차 취소 → 크레딧 0, 생성 실패 시 자동 재시도 없음', async () => {
+    const gen0 = svc.hub('higgsfield_generate').length, rec0 = svc.hub('notion_page').length;
+    let from = stS.events.length, n0 = mock.requests.length, c0 = svc.calls.length;
+    let { id } = await post(appS.base, '/api/studio/runs', { type: 'video', brief: '1차 승인에서 취소하는 영상 (스튜디오 테스트 2)' });
+    await decide(await nextApproval(id, from, 'studio_start'), false);
+    let end = await ended(id, from);
+    assert.equal(end.task_status, 'cancelled'); assert.equal(mock.requests.length, n0); assert.equal(svc.calls.length, c0);
+
+    svc.control.credits = 500; from = stS.events.length;
+    ({ id } = await post(appS.base, '/api/studio/runs', { type: 'video', brief: '너무 비싼 영상 (스튜디오 테스트 3)', video: { seconds: 10 } }));
+    await decide(await nextApproval(id, from, 'studio_start'), true);
+    end = await ended(id, from);
+    assert.equal(end.event_type, 'TASK_FAILED'); assert.match(end.error_message ?? '', /한도 100 크레딧/);
+    assert.ok(!stS.events.slice(from).some((e) => ofRun(id)(e) && e.data?.kind === 'studio_action'), 'must not even ask to spend above the cap');
+    svc.control.credits = 35; svc.control.balance = 10; from = stS.events.length;
+    ({ id } = await post(appS.base, '/api/studio/runs', { type: 'video', brief: '잔액이 모자란 영상 (스튜디오 테스트 4)' }));
+    await decide(await nextApproval(id, from, 'studio_start'), true);
+    assert.match((await ended(id, from)).error_message ?? '', /잔액/);
+    svc.control.balance = 1000; from = stS.events.length;
+
+    ({ id } = await post(appS.base, '/api/studio/runs', { type: 'video', brief: '2차 승인에서 취소하는 영상 (스튜디오 테스트 5)' }));
+    await decide(await nextApproval(id, from, 'studio_start'), true);
+    await decide(await nextApproval(id, from, 'studio_action'), false);
+    end = await ended(id, from);
+    assert.equal(end.task_status, 'cancelled'); assert.match(end.error_message ?? '', /크레딧은 사용되지 않았습니다/);
+    assert.equal(svc.hub('higgsfield_generate').length, gen0, 'credits were spent without approval');
+
+    svc.control.videoFails = true; from = stS.events.length;
+    ({ id } = await post(appS.base, '/api/studio/runs', { type: 'video', brief: '생성이 실패하는 영상 (스튜디오 테스트 6)', record: { notion: true } }));
+    await decide(await nextApproval(id, from, 'studio_start'), true);
+    await decide(await nextApproval(id, from, 'studio_action'), true);
+    end = await ended(id, from);
+    svc.control.videoFails = false;
+    assert.equal(end.event_type, 'TASK_FAILED'); assert.match(end.error_message ?? '', /자동으로 다시 만들지 않습니다/);
+    assert.equal(svc.hub('higgsfield_generate').length, gen0 + 1, 'a failed video must not be retried automatically');
+    assert.equal(svc.hub('notion_page').length, rec0, 'nothing is recorded for a video that was not made');
+  });
+
+  const WF = { name: '문의 접수 (테스트)', nodes: [
+    { name: '매일 9시', type: 'n8n-nodes-base.scheduleTrigger', typeVersion: 1.2, position: [0, 0], parameters: {} },
+    { name: '정리', type: 'n8n-nodes-base.set', typeVersion: 3.4, position: [220, 0], parameters: {} },
+    { name: '메일 초안', type: 'n8n-nodes-base.gmail', typeVersion: 2.1, position: [440, 0], parameters: {}, credentials: { gmailOAuth2: { id: '1', name: 'Gmail' } } },
+  ], connections: { '매일 9시': { main: [[{ node: '정리', type: 'main', index: 0 }]] }, 정리: { main: [[{ node: '메일 초안', type: 'main', index: 0 }]] } } };
+
+  await test('I21', '스튜디오·n8n(붙여넣기): AI 호출 0, 정적 점검 뒤 2차 승인 전에는 n8n 호출 0, 꺼진 상태로 저장, 안전 시험은 바깥 노드를 끈 사본으로 실행하고 사본은 끄고 삭제, 차단 노드는 저장 거부', async () => {
+    let from = stS.events.length; const n0 = mock.requests.length;
+    let { id } = await post(appS.base, '/api/studio/runs', { type: 'workflow', title: '문의 접수', workflow: { source: 'paste', json: JSON.stringify(WF), save: true, test: 'safe', testInput: '{"name":"홍길동(가상)"}' }, record: { sheet: true } });
+    await decide(await nextApproval(id, from, 'studio_start'), true);
+    const a2 = await nextApproval(id, from, 'studio_action');
+    assert.equal(svc.calls.filter((c) => c.svc === 'n8n').length, 0, 'n8n was called before the 2차 승인');
+    assert.match(String(a2.data!.detail), /메일 초안 \(gmail\)/); assert.match(String(a2.data!.detail), /안전 시험 실행/);
+    await decide(a2, true);
+    let end = await ended(id, from);
+    assert.equal(end.event_type, 'TASK_COMPLETED', end.error_message ?? '');
+    assert.equal(mock.requests.length, n0, 'a pasted JSON must not cost a single AI call');
+    const created = svc.n8n('create');
+    assert.equal(created.length, 2, 'the saved workflow + one throw-away test copy');
+    assert.equal(created[0].body.name, '문의 접수 (테스트)'); assert.ok(created[0].body.nodes[2].credentials, 'a pasted workflow keeps its own credential references');
+    const copy = created[1].body; assert.match(copy.name, /시험용/);
+    assert.equal(copy.nodes.find((x: { name: string }) => x.name === '메일 초안').disabled, true, 'safe test: the Gmail node must be off');
+    assert.equal(svc.n8n('activate').length, 1); assert.equal(svc.n8n('activate')[0].body.id, copy.id, 'only the test copy is ever switched on');
+    const hook = svc.n8n('webhook'); assert.equal(hook.length, 1); assert.equal(hook[0].body.found, true); assert.deepEqual(hook[0].body.input, { name: '홍길동(가상)' });
+    assert.deepEqual(svc.n8n('delete').map((c) => c.body.id), [copy.id]); assert.equal(svc.n8n('delete')[0].body.wasActive, false, 'switched off before deleting');
+    assert.equal(svc.workflows.size, 1); assert.equal([...svc.workflows.values()][0].active, false, 'the saved workflow stays switched off');
+    const fin = await finalOf(id); assert.match(fin, /시험 성공/); assert.match(fin, /\/workflow\/wf_mock_/);
+    assert.equal(svc.hub('sheets_append').at(-1)!.body.row['작업유형'], 'n8n 워크플로 구축');
+
+    const nCalls = svc.calls.filter((c) => c.svc === 'n8n').length; from = stS.events.length;
+    const evil = { ...WF, nodes: [...WF.nodes, { name: '명령', type: 'n8n-nodes-base.executeCommand', typeVersion: 1, position: [660, 0], parameters: { command: 'echo' } }] };
+    ({ id } = await post(appS.base, '/api/studio/runs', { type: 'workflow', title: '차단 노드', workflow: { source: 'paste', json: JSON.stringify(evil), save: true, test: 'real' } }));
+    await decide(await nextApproval(id, from, 'studio_start'), true);
+    end = await ended(id, from);
+    assert.equal(end.event_type, 'TASK_FAILED'); assert.match(end.error_message ?? '', /저장·실행하지 않았습니다/);
+    assert.equal(svc.calls.filter((c) => c.svc === 'n8n').length, nCalls, 'a blocked workflow must never reach n8n');
+  });
+
+  await test('I22', '스튜디오·n8n(Claude 설계): 설계 1회, 시험 오류 시 원인 분석·수정본 1회 → 다시 승인받은 뒤에만 갱신·재시험, 설계본에는 자격증명을 넣지 않음', async () => {
+    const from = stS.events.length, n0 = mock.requests.length, c0 = svc.n8n('create').length, d0 = svc.n8n('delete').length;
+    svc.control.execErrors = 1;
+    const { id } = await post(appS.base, '/api/studio/runs', { type: 'workflow', brief: '수강 문의가 오면 분류해서 정리하는 n8n 워크플로를 만들어 줘 (스튜디오 테스트 7)', workflow: { source: 'design', save: true, test: 'real' } });
+    await decide(await nextApproval(id, from, 'studio_start'), true);
+    const a2 = await nextApproval(id, from, 'studio_action');
+    assert.equal(mock.requests.length, n0 + 1); assert.match(mock.requests.at(-1)!.user, /n8n 워크플로 작성 규칙/);
+    assert.match(String(a2.data!.detail), /실제 시험 실행/);
+    await decide(a2, true);
+    const a3 = await nextApproval(id, stS.events.indexOf(a2) + 1, 'studio_action');
+    assert.match(String(a3.data!.title), /수정본으로 다시/); assert.match(String(a3.data!.detail), /Cannot read properties/);
+    assert.equal(mock.requests.length, n0 + 2, 'one analysis call'); assert.match(mock.requests.at(-1)!.user, /실패한 노드: Set/);
+    assert.equal(svc.n8n('update').length, 0, 'the fix must not be applied before the 대표 agrees');
+    await decide(a3, true);
+    const end = await ended(id, from);
+    assert.equal(end.event_type, 'TASK_COMPLETED', end.error_message ?? '');
+    assert.equal(mock.requests.length, n0 + 2, 'no further AI call after the single revision');
+    assert.equal(svc.n8n('update').length, 1); assert.equal(svc.n8n('create').length, c0 + 3, 'saved once + two test copies'); assert.equal(svc.n8n('delete').length, d0 + 2, 'both test copies removed');
+    assert.ok(svc.n8n('create').slice(c0).every((c) => c.body.nodes.every((x: { credentials?: unknown }) => !x.credentials)));
+    assert.equal([...svc.workflows.values()].filter((w) => w.active).length, 0, 'nothing is left switched on');
+    assert.match(await finalOf(id), /수정본으로 다시 시험했습니다/);
+  });
+
+  await test('I23', '스튜디오·음원: ChatGPT 초안 1회 + Claude 1회, Suno 링크를 받기 전에는 외부 기록 0, Suno 주소가 아니면 다시 요청, 제출 뒤 노션·지메일 초안(발송 아님)·시트 기록 / 곡 없이 마치면 기록 0', async () => {
+    let from = stS.events.length; const n0 = mock.requests.length, p0 = svc.hub('notion_page').length, g0 = svc.hub('gmail_draft').length, s0 = svc.hub('sheets_append').length;
+    let { id } = await post(appS.base, '/api/studio/runs', { type: 'music', title: '종강 응원가', brief: '한 학기 동안 AI와 함께 성장한 학생들을 응원하는 노래 (스튜디오 테스트 8)', music: { genre: '밝은 팝' }, record: { notion: true, sheet: true, gmail: true } });
+    await decide(await nextApproval(id, from, 'studio_start'), true);
+    const a2 = await nextApproval(id, from, 'studio_input');
+    assert.equal(svc.hub('openai_chat').length, 1); assert.equal(mock.requests.length, n0 + 1); assert.match(mock.requests.at(-1)!.user, /ChatGPT가 쓴 가사 초안/);
+    const copy = a2.data!.copy as { label: string; text: string }[];
+    assert.deepEqual(copy.map((c) => c.label), ['제목', '스타일', '제외 스타일', '가사']); assert.match(copy[3].text, /\[Verse 1\]/);
+    assert.equal(svc.hub('notion_page').length, p0); assert.equal(svc.hub('gmail_draft').length, g0);
+    await decide(a2, true, 'https://example.com/song/not-suno');
+    const a3 = await nextApproval(id, stS.events.indexOf(a2) + 1, 'studio_input');
+    assert.match(String(a3.data!.detail), /링크를 알아보지 못했습니다/); assert.equal(svc.hub('notion_page').length, p0);
+    await decide(a3, true, '첫 곡 https://suno.com/song/abc-123');
+    let end = await ended(id, from);
+    assert.equal(end.event_type, 'TASK_COMPLETED', end.error_message ?? '');
+    assert.equal(svc.hub('notion_page').length, p0 + 1); assert.equal(svc.hub('notion_page').at(-1)!.body.link, 'https://suno.com/song/abc-123');
+    assert.equal(svc.hub('gmail_draft').length, g0 + 1); assert.equal(svc.hub('sheets_append').length, s0 + 1);
+    assert.ok(!svc.calls.some((c) => /send/i.test(c.action)), 'mail must only ever be drafted');
+    assert.match(await finalOf(id), /\[Suno 곡 듣기\]\(https:\/\/suno\.com\/song\/abc-123\)/);
+    assert.equal(mock.requests.length, n0 + 1);
+
+    svc.control.chatFails = true; from = stS.events.length;
+    ({ id } = await post(appS.base, '/api/studio/runs', { type: 'music', brief: '곡 없이 마치는 노래 (스튜디오 테스트 9)', record: { notion: true, gmail: true } }));
+    await decide(await nextApproval(id, from, 'studio_start'), true);
+    const b2 = await nextApproval(id, from, 'studio_input');
+    assert.match(mock.requests.at(-1)!.user, /가사 초안 없음/, 'ChatGPT failed → Claude writes from scratch, and says so');
+    await decide(b2, false);
+    end = await ended(id, from);
+    svc.control.chatFails = false;
+    assert.equal(end.event_type, 'TASK_COMPLETED');
+    assert.equal(svc.hub('notion_page').length, p0 + 1); assert.equal(svc.hub('gmail_draft').length, g0 + 1);
+    const fin = await finalOf(id); assert.match(fin, /음원 미제작/); assert.match(fin, /ChatGPT 가사 초안 실패/); assert.match(fin, /곡 링크가 제출되지 않아/);
+  });
+
+  await test('I24', '스튜디오·실제 사례 업무: 1차 승인 전 AI 호출 0, 일반 LIVE 파이프라인 수행, 최종 승인 문구에 기록 대상 표시, 최종 승인 뒤에만 노션·시트 기록(실패한 기록은 숨기지 않음)', async () => {
+    const from = stS.events.length, n0 = mock.requests.length, p0 = svc.hub('notion_page').length, s0 = svc.hub('sheets_append').length;
+    svc.control.notionFails = true;
+    const { id } = await post(appS.base, '/api/studio/runs', { type: 'case', title: '워크숍 운영 준비', brief: 'AI 실무 워크숍 운영계획서를 만들어 줘 __ONE__ (스튜디오 테스트 10)', record: { notion: true, sheet: true } });
+    const a1 = await nextApproval(id, from, 'studio_start');
+    await sleep(400); assert.equal(mock.requests.length, n0);
+    await decide(a1, true);
+    const fa = await nextApproval(id, from, 'final_report');
+    assert.match(String(fa.data!.detail), /노션 콘텐츠 캘린더 · 구글시트 작업대장에 기록/);
+    assert.ok(mock.requests.length >= n0 + 4, 'plan, work, review, integrate');
+    assert.equal(svc.hub('notion_page').length, p0); assert.equal(svc.hub('sheets_append').length, s0);
+    await decide(fa, true);
+    const end = await ended(id, from);
+    svc.control.notionFails = false;
+    assert.equal(end.event_type, 'TASK_COMPLETED', end.error_message ?? '');
+    assert.equal(svc.hub('notion_page').length, p0 + 1); assert.equal(svc.hub('sheets_append').length, s0 + 1);
+    const arts = await j<{ id: string; title: string }[]>(appS.base, `/api/artifacts?run=${id}`);
+    const rec = await j<{ content: string }>(appS.base, `/api/artifacts/${arts.find((a) => a.title === '외부 기록 결과')!.id}`);
+    assert.match(rec.content, /노션 기록 실패/, 'a failed record must be reported');
+    const conns = await j<{ id: string; status: string }[]>(appS.base, '/api/connectors?refresh=1');
+    for (const c of ['hub', 'higgsfield', 'gsheets', 'gmail', 'chatgpt', 'n8n']) assert.equal(conns.find((x) => x.id === c)!.status, 'connected', c);
+  });
+
+  stS.close();
+  await appS.stop();
+
+  await test('I25', '스튜디오·미연결: 필요한 연결이 없으면 시작 자체를 거부(무엇이 없는지 안내), 연결이 필요 없는 JSON 점검만은 가능, 허브 비밀값이 틀리면 "연결됨"으로 표시하지 않음', async () => {
+    const a = await startApp({ ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: FAKE_KEY }, 'appS2');
+    const st = await openStream(a.base);
+    try {
+      assert.deepEqual((await j(a.base, '/api/studio')).connections, { claude: true, hub: false, n8n: false });
+      const n0 = mock.requests.length, c0 = svc.calls.length;
+      assert.match((await post(a.base, '/api/studio/runs', { type: 'video', brief: '허브 없이 영상 (테스트)' }, 400)).error, /연결 허브/);
+      assert.match((await post(a.base, '/api/studio/runs', { type: 'workflow', brief: '저장하려는 워크플로 (테스트)', workflow: { save: true } }, 400)).error, /n8n API/);
+      await post(a.base, '/api/studio/runs', { type: 'nothing' }, 400);
+      const { id } = await post(a.base, '/api/studio/runs', { type: 'workflow', title: '점검만', workflow: { source: 'paste', json: JSON.stringify(WF), save: false, test: 'none' }, record: { notion: true } });
+      const ap = await st.waitFor((e) => ofRun(id)(e) && e.event_type === 'APPROVAL_REQUIRED', 'start approval', 20000);
+      await post(a.base, `/api/approvals/${ap.data!.approval_id}`, { approved: true });
+      const end = await st.waitFor((e) => ofRun(id)(e) && e.task_id === id && (e.event_type === 'TASK_COMPLETED' || e.event_type === 'TASK_FAILED'), 'end', 20000);
+      assert.equal(end.event_type, 'TASK_COMPLETED', end.error_message ?? '');
+      assert.equal(mock.requests.length, n0); assert.equal(svc.calls.length, c0, 'a check-only job touches no outside service');
+      assert.ok(!st.events.some((e) => ofRun(id)(e) && e.data?.kind === 'studio_action'), 'nothing to approve when nothing leaves the app');
+    } finally { st.close(); await a.stop(); }
+    const b = await startApp({ HUB_URL: svc.hubUrl, HUB_SECRET: 'wrong-secret-value' }, 'appS3');
+    try {
+      assert.match((await post(b.base, '/api/studio/runs', { type: 'music', brief: 'Claude 키 없이 노래 (테스트)' }, 400)).error, /ANTHROPIC_API_KEY/);
+      const conns = await j<{ id: string; status: string; detail: string }[]>(b.base, '/api/connectors?refresh=1');
+      assert.equal(conns.find((c) => c.id === 'hub')!.status, 'error'); assert.match(conns.find((c) => c.id === 'hub')!.detail, /HUB_SECRET/);
+      assert.ok(conns.every((c) => c.status !== 'connected'));
+      assert.ok(!JSON.stringify(conns).includes('wrong-secret-value'));
+    } finally { await b.stop(); }
+  });
+  await svc.close();
 
   await test('S01', '저장소: 소스·문서·빌드 결과물에 비밀키 형태 문자열이 없다, .env는 git 추적 제외', () => {
     const bad = /(sk-ant-[A-Za-z0-9_-]{10,}|secret_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16})/;

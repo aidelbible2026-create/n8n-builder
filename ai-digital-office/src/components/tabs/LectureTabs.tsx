@@ -44,7 +44,7 @@ export function LectureTab() {
 }
 
 // ───────────────────────────── 환경설정
-interface Health { liveAvailable: boolean; endpointIsMock: boolean; models: { heavy: string; standard: string }; effort: Record<string, string>; budgets: Record<string, number>; limits: Record<string, number>; webSearch: boolean }
+interface Health { auth?: { required: boolean }; liveAvailable: boolean; endpointIsMock: boolean; models: { heavy: string; standard: string }; effort: Record<string, string>; budgets: Record<string, number>; limits: Record<string, number>; webSearch: boolean }
 
 export function SettingsTab() {
   const quality = useStore((s) => s.quality);
@@ -85,7 +85,26 @@ export function SettingsTab() {
             <p>제한: 하위 업무 {h.limits.maxSubtasks}개 · 동시 실행 {h.limits.maxParallel} · 회의 {h.limits.maxMeetingsPerRun}회 · 수정 {h.limits.maxRevisionsPerRun}회 · 응답 최대 {h.limits.maxTokens} 토큰</p>
           </>
         )}
-        <p className="note small">API 키는 보안을 위해 화면에서 입력받지 않습니다. 서버 폴더의 <code>.env</code> 파일에 <code>ANTHROPIC_API_KEY=...</code>를 넣고 서버를 다시 시작하세요(.env.example 참고). 키는 브라우저·로그·저장소에 노출되지 않습니다.</p>
+        {h && !h.liveAvailable && (
+          <div className="studio-warn" role="note">
+            <b>LIVE(실제 Claude) 켜는 방법 — {h.auth?.required ? '온라인 서버(Render 등)' : '내 PC'}</b>
+            {h.auth?.required ? (
+              <ol>
+                <li><code>platform.claude.com</code> 에 로그인 → <b>API Keys</b> 에서 키를 만들고, <b>Billing</b> 에서 사용할 금액(크레딧)을 충전합니다. (Claude 앱 구독과는 별도 요금입니다)</li>
+                <li>호스팅 서비스 대시보드(Render: 서비스 <b>ai-digital-office</b> → <b>Environment</b>) 에서 <b>Add Environment Variable</b> 을 누릅니다.</li>
+                <li>이름 <code>ANTHROPIC_API_KEY</code>, 값에 방금 만든 키를 붙여 넣고 <b>Save, rebuild, and deploy</b> 를 누릅니다.</li>
+                <li>배포가 끝나면(몇 분) 이 화면을 새로 고칩니다. 위쪽에 <b>LIVE 가능</b> 이 보이면 완료입니다. <b>도구 연동</b> 탭에서 실제 연결을 무료로 확인할 수 있습니다.</li>
+              </ol>
+            ) : (
+              <ol>
+                <li><code>platform.claude.com</code> 에서 API 키를 만들고 사용할 금액을 충전합니다.</li>
+                <li>서버 폴더의 <code>.env</code> 파일에 <code>ANTHROPIC_API_KEY=...</code> 를 넣습니다(.env.example 참고).</li>
+                <li>서버를 다시 시작합니다.</li>
+              </ol>
+            )}
+          </div>
+        )}
+        <p className="note small">API 키는 보안을 위해 이 화면·채팅·메일에서 입력받지 않습니다. 서버 환경변수에만 넣으며, 브라우저·로그·저장소에 노출되지 않습니다. 과금은 사용한 만큼이고, 업무당·일·월 예산을 넘기 전에 대표 승인을 요청합니다.</p>
       </div>
     </div>
   );

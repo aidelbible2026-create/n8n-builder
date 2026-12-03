@@ -165,10 +165,18 @@ export interface RunSummary {
   scenario_id: string | null;
 }
 
+/**
+ * What the 대표 is asked to decide.
+ * studio_start  — 실무 스튜디오: nothing (no AI call, no external call) happens before this is approved
+ * studio_action — 실무 스튜디오: a paid or external step (video credits, saving/running in n8n, writing to Notion…)
+ * studio_input  — 실무 스튜디오: the 대표 does a manual step outside (Suno) and hands the result (a link) back
+ */
+export type ApprovalKind = 'final_report' | 'budget' | 'external_action' | 'studio_start' | 'studio_action' | 'studio_input';
+
 export interface ApprovalRequest {
   id: string;
   run_id: string;
-  kind: 'final_report' | 'budget' | 'external_action';
+  kind: ApprovalKind;
   title: string;
   detail: string;
   status: 'pending' | 'approved' | 'rejected';

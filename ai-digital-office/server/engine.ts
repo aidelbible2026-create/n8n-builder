@@ -1,4 +1,4 @@
-import type { AgentId, EventType, LocationId, OfficeEvent, PlanSubtask, ProjectPlan, TaskStatus, TokenUsage } from '../shared/types';
+import type { AgentId, ApprovalKind, EventType, LocationId, OfficeEvent, PlanSubtask, ProjectPlan, TaskStatus, TokenUsage } from '../shared/types';
 import { AGENTS, TOOL_LABEL_KO, systemPromptFor } from '../shared/agents';
 import { budgetEnforced, config, endpointIsMock } from './config';
 import { audit, db, newId, nowIso, readArtifact, saveArtifact } from './db';
@@ -85,7 +85,7 @@ const DECISION_SCHEMA = {
   properties: { decisions: { type: 'array', items: { type: 'string' } }, followups: { type: 'array', items: { type: 'string' } } },
 };
 
-class StopError extends Error {}
+export class StopError extends Error {}
 
 export interface ApprovalDecision { approved: boolean; comment: string }
 
@@ -93,23 +93,23 @@ export class LiveRun {
   readonly id = newId('run');
   status: TaskStatus = 'received';
   paused = false;
-  private stopRequested = false;
-  private resumeWaiters: (() => void)[] = [];
-  private approvalWaiters = new Map<string, (d: ApprovalDecision) => void>();
-  private directives: { agent: AgentId | null; text: string; at: string }[] = [];
-  private spent = 0;
-  private inTok = 0;
-  private outTok = 0;
-  private seq = 0;
+  protected stopRequested = false;
+  protected resumeWaiters: (() => void)[] = [];
+  protected approvalWaiters = new Map<string, (d: ApprovalDecision) => void>();
+  protected directives: { agent: AgentId | null; text: string; at: string }[] = [];
+  protected spent = 0;
+  protected inTok = 0;
+  protected outTok = 0;
+  protected seq = 0;
   plan: ProjectPlan | null = null;
-  private outputs = new Map<string, { artifactId: string; text: string; agent: AgentId; title: string; version: number }>();
-  private done = new Set<string>();
-  private failed = new Set<string>();
-  private reassign = new Map<string, AgentId>();
-  private meetingNotes = '';
+  protected outputs = new Map<string, { artifactId: string; text: string; agent: AgentId; title: string; version: number }>();
+  protected done = new Set<string>();
+  protected failed = new Set<string>();
+  protected reassign = new Map<string, AgentId>();
+  protected meetingNotes = '';
   readonly startedAt = nowIso();
 
-  constructor(public instruction: string, public title: string, public scenarioId: string | null, private emitFn: Emit) {
+  constructor(public instruction: string, public title: string, public scenarioId: string | null, protected emitFn: Emit) {
     db.prepare('INSERT INTO runs (id, title, instruction, mode, status, scenario_id, started_at, endpoint_is_mock, models) VALUES (?,?,?,?,?,?,?,?,?)')
       .run(this.id, title, instruction, 'live', 'received', scenarioId, this.startedAt, endpointIsMock() ? 1 : 0, JSON.stringify(config.models));
     audit('CEO', 'run.start', this.id, instruction.slice(0, 500));
@@ -140,7 +140,7 @@ export class LiveRun {
   get isFinished() { return ['completed', 'failed', 'cancelled'].includes(this.status); }
 
   // ───────────────────────────── helpers
-  private emit(p: Partial<OfficeEvent> & { event_type: EventType; agent_id: OfficeEvent['agent_id'] }) {
+  protected emit(p: Partial<OfficeEvent> & { event_type: EventType; agent_id: OfficeEvent['agent_id'] }) {
     const total = this.plan?.subtasks.length ?? 0;
     const e: OfficeEvent = {
       event_id: newId('ev'), project_id: this.id, task_id: p.task_id ?? this.id, agent_id: p.agent_id, event_type: p.event_type,
@@ -154,26 +154,26 @@ export class LiveRun {
     return e;
   }
 
-  private async gate() {
+  protected async gate() {
     if (this.stopRequested) throw new StopError('대표가 실행을 중단했습니다.');
     if (this.paused) await new Promise<void>((r) => this.resumeWaiters.push(r));
     if (this.stopRequested) throw new StopError('대표가 실행을 중단했습니다.');
   }
 
-  private pace(ms: number) { return new Promise((r) => setTimeout(r, Number(process.env.PACING_MS_SCALE ?? 1) * ms)); }
+  protected pace(ms: number) { return new Promise((r) => setTimeout(r, Number(process.env.PACING_MS_SCALE ?? 1) * ms)); }
   /**
    * Presentation pacing only: make a phase last at least `ms` since `since`, so the 3D employee has time to walk
    * there before the next event. A real (slow) API call already takes longer, so this then adds no delay at all.
    */
-  private paceSince(since: number, ms: number) { return this.pace(Math.max(0, ms - (Date.now() - since) / Math.max(0.001, Number(process.env.PACING_MS_SCALE ?? 1)))); }
+  protected paceSince(since: number, ms: number) { return this.pace(Math.max(0, ms - (Date.now() - since) / Math.max(0.001, Number(process.env.PACING_MS_SCALE ?? 1)))); }
 
-  private directivesFor(agent: AgentId) {
+  protected directivesFor(agent: AgentId) {
     const ds = this.directives.filter((d) => !d.agent || d.agent === agent);
     return ds.length ? `\n\n[대표 추가 지시]\n${ds.map((d) => `- ${d.text}`).join('\n')}` : '';
   }
 
   /** One real Claude call, wrapped in TOOL_CALL events with real usage & cost. */
-  private async llm(agent: AgentId, tier: 'heavy' | 'standard', action: string, system: string, user: string, opts: { schema?: Record<string, unknown>; webSearch?: boolean; taskId?: string; effort?: 'low' | 'medium' | 'high'; maxTokens?: number } = {}): Promise<CallResult> {
+  protected async llm(agent: AgentId, tier: 'heavy' | 'standard', action: string, system: string, user: string, opts: { schema?: Record<string, unknown>; webSearch?: boolean; taskId?: string; effort?: 'low' | 'medium' | 'high'; maxTokens?: number } = {}): Promise<CallResult> {
     await this.gate();
     const model = tier === 'heavy' ? config.models.heavy : config.models.standard;
     this.emit({ event_type: 'TOOL_CALL_STARTED', agent_id: agent, task_id: opts.taskId, tool_name: 'claude', current_action: `Claude API 호출 (${model}) · ${action}`, target_location: AGENTS[agent].desk, data: { model, webSearch: !!opts.webSearch } });
@@ -211,13 +211,13 @@ export class LiveRun {
     return r;
   }
 
-  private async requestApproval(kind: 'final_report' | 'budget' | 'external_action', title: string, detail: string, agent: AgentId, reference: string | null = null, payload: unknown = null): Promise<ApprovalDecision> {
+  protected async requestApproval(kind: ApprovalKind, title: string, detail: string, agent: AgentId, reference: string | null = null, payload: unknown = null, extra: Record<string, unknown> = {}): Promise<ApprovalDecision> {
     const id = newId('apr');
     db.prepare('INSERT INTO approvals (id, run_id, kind, title, detail, status, created_at, payload) VALUES (?,?,?,?,?,?,?,?)').run(id, this.id, kind, title, detail, 'pending', nowIso(), payload ? JSON.stringify(payload) : null);
     const prev = this.status;
     this.status = 'awaiting_approval';
     this.setRunStatus('awaiting_approval');
-    this.emit({ event_type: 'APPROVAL_REQUIRED', agent_id: agent, current_action: title, target_location: 'CEO_OFFICE', task_status: 'awaiting_approval', result_reference: reference, data: { approval_id: id, kind, title, detail } });
+    this.emit({ event_type: 'APPROVAL_REQUIRED', agent_id: agent, current_action: title, target_location: 'CEO_OFFICE', task_status: 'awaiting_approval', result_reference: reference, data: { ...extra, approval_id: id, kind, title, detail } });
     const d = await new Promise<ApprovalDecision>((res) => this.approvalWaiters.set(id, res));
     db.prepare('UPDATE approvals SET status = ?, resolved_at = ?, comment = ? WHERE id = ?').run(d.approved ? 'approved' : 'rejected', nowIso(), d.comment, id);
     audit('CEO', `approval.${d.approved ? 'approve' : 'reject'}`, id, `${kind}: ${title} ${d.comment}`);
@@ -227,11 +227,11 @@ export class LiveRun {
     return d;
   }
 
-  private setRunStatus(s: TaskStatus) {
+  protected setRunStatus(s: TaskStatus) {
     db.prepare('UPDATE runs SET status = ? WHERE id = ?').run(s, this.id);
   }
 
-  private saveTool(agent: AgentId, taskId: string | null, title: string, content: string, kind = 'markdown') {
+  protected saveTool(agent: AgentId, taskId: string | null, title: string, content: string, kind = 'markdown') {
     this.emit({ event_type: 'TOOL_CALL_STARTED', agent_id: agent, task_id: taskId ?? undefined, tool_name: 'artifact_store', current_action: `${TOOL_LABEL_KO.artifact_store}: ${title}` });
     const a = saveArtifact({ run_id: this.id, agent_id: agent, subtask_id: taskId, title, kind, content, mode: 'live' });
     this.emit({ event_type: 'TOOL_CALL_FINISHED', agent_id: agent, task_id: taskId ?? undefined, tool_name: 'artifact_store', current_action: `저장 완료 (v${a.version})`, result_reference: a.id });
@@ -241,15 +241,7 @@ export class LiveRun {
   // ───────────────────────────── main flow
   async run() {
     try {
-      this.emit({ event_type: 'TASK_RECEIVED', agent_id: 'ATLAS', current_action: `대표 지시 수신: ${this.title}`, target_location: 'CEO_OFFICE', task_status: 'received', data: { instruction: this.instruction, task_title: this.title } });
-      await this.pace(14000); // ATLAS walks to the CEO's desk and listens
-      await this.planPhase();
-      await this.assignPhase();
-      await this.meetingPhase();
-      await this.executePhase();
-      await this.reviewPhase();
-      const final = await this.integratePhase();
-      await this.approvalPhase(final);
+      await this.main();
     } catch (err) {
       const msg = err instanceof StopError ? err.message : describeError(err);
       this.status = err instanceof StopError ? 'cancelled' : 'failed';
@@ -260,7 +252,22 @@ export class LiveRun {
     }
   }
 
-  private async planPhase() {
+  /** The pipeline itself. Subclasses (server/studio.ts) replace it; `run()` keeps the common failure handling. */
+  protected async main() {
+    {
+      this.emit({ event_type: 'TASK_RECEIVED', agent_id: 'ATLAS', current_action: `대표 지시 수신: ${this.title}`, target_location: 'CEO_OFFICE', task_status: 'received', data: { instruction: this.instruction, task_title: this.title } });
+      await this.pace(14000); // ATLAS walks to the CEO's desk and listens
+      await this.planPhase();
+      await this.assignPhase();
+      await this.meetingPhase();
+      await this.executePhase();
+      await this.reviewPhase();
+      const final = await this.integratePhase();
+      await this.approvalPhase(final);
+    }
+  }
+
+  protected async planPhase() {
     this.status = 'planning';
     this.emit({ event_type: 'PLANNING_STARTED', agent_id: 'ATLAS', current_action: '목표 분석 · 문제 구조화 · 업무 계획 수립', target_location: 'DESK_ATLAS', task_status: 'planning' });
     const planT0 = Date.now();
@@ -282,7 +289,7 @@ export class LiveRun {
     }
   }
 
-  private async assignPhase() {
+  protected async assignPhase() {
     this.status = 'in_progress';
     this.setRunStatus('in_progress');
     for (const s of this.plan!.subtasks) {
@@ -292,7 +299,7 @@ export class LiveRun {
     }
   }
 
-  private async meetingPhase() {
+  protected async meetingPhase() {
     const p = this.plan!;
     const participants = [...new Set(p.meeting_participants)].filter((x) => AGENTS[x as AgentId]).slice(0, 4) as AgentId[];
     if (!p.needs_meeting || participants.length < 2 || config.maxMeetingsPerRun < 1) return;
@@ -320,7 +327,7 @@ export class LiveRun {
     await this.pace(6000); // participants walk back to their desks
   }
 
-  private async executePhase() {
+  protected async executePhase() {
     const subs = this.plan!.subtasks;
     const running = new Set<string>();
     const pending = new Set(subs.map((s) => s.id));
@@ -360,9 +367,9 @@ export class LiveRun {
     });
   }
 
-  private agentFor(s: PlanSubtask): AgentId { return this.reassign.get(s.id) ?? s.agent; }
+  protected agentFor(s: PlanSubtask): AgentId { return this.reassign.get(s.id) ?? s.agent; }
 
-  private async runSubtask(s: PlanSubtask, feedback?: string) {
+  protected async runSubtask(s: PlanSubtask, feedback?: string) {
     const agent = this.agentFor(s);
     const revising = !!feedback;
     // collaboration: real hand-over of dependency outputs from other agents
@@ -401,7 +408,7 @@ export class LiveRun {
     this.emit({ event_type: 'SUBTASK_COMPLETED', agent_id: agent, task_id: s.id, current_action: `${revising ? '수정 완료' : '완료'}: ${s.title} (v${a.version})`, target_location: AGENTS[agent].desk, task_status: 'completed', result_reference: a.id, data: { task_title: s.title } });
   }
 
-  private async reviewPhase() {
+  protected async reviewPhase() {
     const subs = this.plan!.subtasks.filter((s) => this.outputs.has(s.id));
     if (!subs.length) return;
     this.status = 'review';
@@ -431,7 +438,7 @@ export class LiveRun {
     this.outputs.set('REVIEW', { artifactId: a.id, text: reportMd, agent: 'CHECK', title: '품질 검증 보고서', version: a.version });
   }
 
-  private async integratePhase(ceoFeedback?: string) {
+  protected async integratePhase(ceoFeedback?: string) {
     this.emit({ event_type: 'INTEGRATION_STARTED', agent_id: 'ATLAS', current_action: ceoFeedback ? '대표 피드백 반영 · 최종 보고서 재작성' : '결과물 통합 · 최종 보고서 작성', target_location: 'DESK_ATLAS' });
     const list = [...this.outputs.entries()].map(([id, o]) => `## [${id}] ${o.title} — ${o.agent} (artifact ${o.artifactId}, v${o.version})\n${o.text.slice(0, 1800)}`).join('\n\n');
     const r = await this.llm('ATLAS', 'heavy', '최종 보고서 통합 (INTEGRATE)', systemPromptFor('ATLAS'), `[대표 원 지시]\n${this.instruction}\n\n[목표]\n${this.plan!.goal}\n\n[직원 결과물 요약 입력]\n${list}\n${ceoFeedback ? `\n[대표 반려 의견 — 반드시 반영]\n${ceoFeedback}\n` : ''}\n대표에게 올릴 최종 보고서를 작성하라: # 제목 / ## 요약(5줄) / ## 결과물 목록(담당·핵심 내용) / ## 품질 검증 결과 / ## 대표 결정이 필요한 사항 / ## 다음 단계. 외부 발송·게시·결제 등은 "승인 필요 작업"으로만 제안한다.`);
@@ -440,14 +447,20 @@ export class LiveRun {
     return a.id;
   }
 
-  private async approvalPhase(finalId: string) {
-    let d = await this.requestApproval('final_report', '최종 보고서 승인 요청', `프로젝트 "${this.title}"의 결과물을 검토하고 승인해 주세요.`, 'ATLAS', finalId);
+  /** Extra sentence shown in the final approval (what else the approval sets in motion). */
+  protected finalApprovalNote() { return ''; }
+  /** Runs after the CEO approved the final report and before the run is marked completed. */
+  protected async afterFinalApproval() { /* nothing in a plain LIVE run */ }
+
+  protected async approvalPhase(finalId: string) {
+    let d = await this.requestApproval('final_report', '최종 보고서 승인 요청', `프로젝트 "${this.title}"의 결과물을 검토하고 승인해 주세요.${this.finalApprovalNote()}`, 'ATLAS', finalId);
     if (!d.approved && d.comment && !this.stopRequested) {
       addMemory({ scope: 'ceo_pref', kind: 'feedback', content: `대표 반려 의견: ${d.comment}`.slice(0, 400), source: this.id });
       const id2 = await this.integratePhase(d.comment);
       d = await this.requestApproval('final_report', '수정된 최종 보고서 승인 요청', '대표 의견을 반영해 재작성했습니다.', 'ATLAS', id2);
     }
     if (!d.approved) throw new StopError(`대표 반려${d.comment ? `: ${d.comment}` : ''}`);
+    await this.afterFinalApproval();
     this.status = 'completed';
     this.setRunStatus('completed');
     db.prepare('UPDATE runs SET finished_at = ? WHERE id = ?').run(nowIso(), this.id);
@@ -482,7 +495,9 @@ export function sanitizePlan(p: ProjectPlan): ProjectPlan {
   return { ...p, subtasks: subs, meeting_participants: (p.meeting_participants ?? []) as AgentId[] };
 }
 
-function remedyFor(msg: string) {
+export function remedyFor(msg: string) {
+  if (/연결 허브|HUB_/.test(msg)) return '도구 연동 탭에서 연결 허브 상태를 확인하세요. n8n의 "AI DIGITAL OFFICE 연결 허브" 워크플로가 켜져 있는지, 서버 환경변수 HUB_URL·HUB_SECRET이 맞는지 확인합니다.';
+  if (/n8n/.test(msg)) return '서버 환경변수 N8N_BASE_URL·N8N_API_KEY를 확인하세요. n8n 화면에서 직접 워크플로를 열어 오류 노드를 확인할 수 있습니다.';
   if (/인증|API_KEY|401/.test(msg)) return '.env의 ANTHROPIC_API_KEY를 확인하고 서버를 재시작하세요. 강의 중이라면 DEMO 모드로 전환하세요.';
   if (/연결|network|ECONN|fetch failed/i.test(msg)) return '인터넷 연결을 확인하세요. 강의 중이라면 DEMO 모드 또는 REPLAY 모드로 전환하세요.';
   if (/429|한도/.test(msg)) return '잠시 후 다시 시도하거나 MAX_PARALLEL_AGENTS를 낮추세요.';

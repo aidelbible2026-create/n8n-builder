@@ -108,3 +108,18 @@ REPLAY: GET /api/runs/:id/events ──(원래 간격으로 재생, 긴 대기�
                                               engine.dispatch(e) ─┬─▶ store.apply(e)   → 패널·로그·진행률·비용
                                                                   └─▶ director.handle(e) → 캐릭터 작업 큐 → 걷기·앉기·동작
 ```
+
+## 6. 실무 스튜디오 (`server/studio.ts`)
+
+실무 스튜디오는 **새 이벤트 종류를 만들지 않습니다.** 위의 이벤트를 그대로 쓰므로 3D 연출(`director.ts`)은 바뀌지 않았습니다.
+
+| 쓰는 이벤트 | 실무 스튜디오에서의 뜻 |
+|---|---|
+| `TASK_RECEIVED` | 요청 접수. 이 뒤 1차 승인 전까지 AI·외부 호출이 없습니다 |
+| `APPROVAL_REQUIRED` / `APPROVAL_RESOLVED` | `data.kind` 가 `studio_start`(1차: 시작해도 되는지) · `studio_action`(2차: 크레딧·외부 작업 직전) · `studio_input`(대표가 직접 하는 단계 — Suno 곡 링크 입력) |
+| `PLAN_CREATED` · `TASK_ASSIGNED` · `SUBTASK_STARTED` · `SUBTASK_COMPLETED` | 작업 종류별 고정 단계(예: 영상 V1 기획 → V2 규칙 점검 → V3 생성 → V4 기록). 진행률은 여전히 완료된 단계 수로만 계산 |
+| `TOOL_CALL_STARTED` / `TOOL_CALL_COMPLETED` | 실제 호출 1건마다 1쌍. `data.tool`: `higgsfield` `chatgpt` `notion` `gsheets` `gmail` `n8n` `rule_check`(규칙 점검 — 서버 안에서만, 토큰 0) |
+| `TASK_COMPLETED` | `data.links`(영상·노션·n8n·Suno 주소), `data.notes`(건너뛴 단계·실패한 기록 — 숨기지 않음) |
+| `TASK_FAILED` | 취소·상한 초과·외부 오류. 유료 단계는 자동으로 다시 실행하지 않습니다 |
+
+`APPROVAL_REQUIRED.data` 에 더해지는 값: `revisable`(수정 요청 1회 가능 여부), `input`(입력 칸 이름·예시), `copy`(복사 버튼 목록 — Suno 제목·스타일·가사), `open`(여는 링크). 비밀값·계정 정보는 이벤트에 넣지 않습니다.

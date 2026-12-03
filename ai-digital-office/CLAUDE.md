@@ -8,7 +8,7 @@ AI DIGITAL OFFICE — 대학 강의 시연용 3D 멀티 에이전트 사무실. 
 2. **가짜를 진짜처럼 보이게 하지 말 것.** DEMO/REPLAY/모의 엔드포인트/임시 모델/추정 비용/미연결 서비스는 항상 그렇게 표시한다. 진행률은 완료된 하위 업무 수로만 계산한다.
 3. **테스트하지 않은 것을 PASS라고 쓰지 말 것.** `TEST_REPORT.md`는 PASS / FAIL / NOT TESTED / BLOCKED 로 구분한다.
 4. **비밀값은 서버 `.env`에만.** 프론트엔드·로그·이벤트·결과물·저장소·문서에 키를 넣지 않는다. `.env`와 `data/`는 커밋 금지.
-5. **외부 작업·결제·삭제는 대표 승인 뒤에만.** 새 외부 연동을 추가하면 반드시 `/api/external-actions` → 승인 → 실행 경로를 탄다. 유료 에셋·유료 API 대량 사용은 사용자에게 먼저 물어본다.
+5. **외부 작업·결제·삭제는 대표 승인 뒤에만.** 새 외부 연동을 추가하면 반드시 `/api/external-actions` → 승인 → 실행 경로(일반 LIVE) 또는 실무 스튜디오의 승인(`studio_start` → `studio_action`) 뒤에서만 호출한다. 승인 전에 AI·외부 호출을 하는 코드를 넣지 말 것(I19~I25가 확인). 유료 에셋·유료 API 대량 사용은 사용자에게 먼저 물어본다.
 6. **순간이동·미끄러짐·벽 통과 금지.** 캐릭터 위치는 `Character`의 걷기 단계에서만 바꾼다(`placeAt`은 초기 배치·모델 교체 전용).
 7. **비공개 추론을 표시·저장하지 말 것.** 화면에는 계획·이벤트·도구 호출·결과만.
 8. 강의 시연 데이터는 가상의 교육용 데이터만. 실제 학생 개인정보 금지.
@@ -34,6 +34,7 @@ Node 22.13 이상 필요(`node:sqlite`). 소스 변경 후 운영 서버로 확�
 ```
 shared/      서버·브라우저 공용: types(이벤트 규격), agents(직원 정의), scenarios, demoRunner, education(개념 카드·SDAIL)
 server/      index(REST·SSE) auth(로그인·역할) engine(LiveRun 파이프라인) llm(Claude 호출) db memory skills connectors pricing config
+             studio(실무 스튜디오: StudioRun) hub(연결 허브 호출) n8nFlow(n8n 정적 점검·저장·시험 실행)
 src/office3d layout(좌표 원본) office textures nav humanoid pose character director world
 src/state    store(zustand) engine(이벤트 허브: LIVE/DEMO/REPLAY)
 src/components  TopBar OfficeView RightPanel BottomBar ApprovalModal StoryOverlay tabs/*
@@ -55,6 +56,8 @@ data/        (실행 시 생성, git 제외) office.db + artifacts/
 ## 현재 상태 요약 (자세한 내용은 PROJECT_STATUS.md)
 
 - 동작·검증됨: DEMO 전 과정, LIVE 파이프라인(모의 Claude 서버 대상), REPLAY, 대표 통제·승인, 메모리, 스킬, 비용 집계, 길찾기.
+- 실무 스튜디오(`server/studio.ts`, `shared/studio.ts`, `src/components/tabs/StudioTab.tsx`): 영상·실제 사례 업무·n8n 워크플로·음원. 새 이벤트 종류 없음(3D 연출 불변). 외부 계정은 n8n "AI DIGITAL OFFICE 연결 허브"(웹훅, 헤더 `x-hub-secret`)가 갖고 서버는 `HUB_URL`·`HUB_SECRET`만 안다. 계약은 `server/hub.ts` 머리말 — 허브 워크플로를 바꾸면 이 계약과 `tests/mock-services.ts`를 함께 맞출 것. 모의 서비스로만 검증(U09·U10·I19~I25), **실제 Higgsfield·n8n·노션·시트·지메일·ChatGPT 호출과 허브 워크플로 실행은 NOT TESTED**.
+- Render 배포본은 `ANTHROPIC_API_KEY`가 없어 LIVE가 꺼져 있다. 키·허브 값은 대표가 Render Environment 화면에 직접 넣는다(채팅으로 받지 말 것). 안내: 환경설정 탭, `docs/DEPLOY_ONLINE.md` 7절.
 - 검증 안 됨: **실제 Anthropic API 키로의 LIVE 실행**, 실제 GPU에서의 FPS·화질, n8n·Notion·Webhook 실제 전송.
 - 캐릭터: Microsoft Rocketbox(MIT) 기반 실사형 GLB 7종(대표 양일동 + 직원 6명) 탑재. 배역·보정은 `tools/characters/`. 초실사·한국인 스캔 모델은 아님(ASSET_LICENSES.md).
 - 캐릭터 외모는 대표가 준 참고 사진의 스타일(머리·옷·분위기)만 반영. 실제 인물 얼굴은 복제하지 않음. ATLAS는 총괄이사(여) — 동아시아인 얼굴형 원본(Female_Adult_11) 사용.

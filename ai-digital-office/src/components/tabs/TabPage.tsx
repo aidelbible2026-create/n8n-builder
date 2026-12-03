@@ -4,11 +4,12 @@ import { CommandTab, ProjectsTab, MeetingTab } from './WorkTabs';
 import { StaffTab, KnowledgeTab, SkillsTab } from './OrgTabs';
 import { ToolsTab, ArtifactsTab, CostsTab } from './DataTabs';
 import { LectureTab, SettingsTab } from './LectureTabs';
+import { StudioTab } from './StudioTab';
 
 export function TabPage() {
   const tab = useStore((s) => s.tab);
   const label = TABS.find((t) => t.id === tab)?.label;
-  const Comp = { command: CommandTab, projects: ProjectsTab, staff: StaffTab, meeting: MeetingTab, knowledge: KnowledgeTab, tools: ToolsTab, skills: SkillsTab, artifacts: ArtifactsTab, costs: CostsTab, lecture: LectureTab, settings: SettingsTab, monitor: () => null }[tab];
+  const Comp = { command: CommandTab, studio: StudioTab, projects: ProjectsTab, staff: StaffTab, meeting: MeetingTab, knowledge: KnowledgeTab, tools: ToolsTab, skills: SkillsTab, artifacts: ArtifactsTab, costs: CostsTab, lecture: LectureTab, settings: SettingsTab, monitor: () => null }[tab];
   return (
     <div className="tab-page" role="region" aria-label={label}>
       <div className="tab-page-head">

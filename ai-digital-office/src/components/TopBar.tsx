@@ -3,7 +3,7 @@ import { useStore, type Tab } from '../state/store';
 import { modeInfo } from '../ui';
 
 export const TABS: { id: Tab; label: string }[] = [
-  { id: 'monitor', label: '실시간 관제' }, { id: 'command', label: '업무 지시' }, { id: 'projects', label: '프로젝트 관리' },
+  { id: 'monitor', label: '실시간 관제' }, { id: 'command', label: '업무 지시' }, { id: 'studio', label: '실무 스튜디오' }, { id: 'projects', label: '프로젝트 관리' },
   { id: 'staff', label: '직원 관리' }, { id: 'meeting', label: '회의실' }, { id: 'knowledge', label: '지식베이스' },
   { id: 'tools', label: '도구 연동' }, { id: 'skills', label: '스킬 관리' }, { id: 'artifacts', label: '결과물 보관함' },
   { id: 'costs', label: '비용 관리' }, { id: 'lecture', label: '강의 시연' }, { id: 'settings', label: '환경설정' },

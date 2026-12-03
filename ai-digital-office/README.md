@@ -102,7 +102,7 @@ LIVE를 켜려면 `.env.example`을 `.env`로 복사해 `ANTHROPIC_API_KEY`를 �
 | ✅ 동작·자동 검증됨 | 직원 사이 말풍선 대화(업무 이벤트 기반) · 한 번에 실행(리눅스) · 사용 설명서 · 온라인 공개 모드의 로그인·권한(대표/회원) · DEMO 전 과정 · LIVE 파이프라인(**모의 Claude 서버 대상**) · REPLAY · 이벤트 기반 캐릭터 이동(걷기·앉기·타이핑·회의·방문), 순간이동·벽 통과 0 · 대시보드(메뉴 12, 직원 패널, 미니맵, 로그, 사용량) · 대표 통제(추가 지시·일시정지·재개·중단·담당자 변경·승인/반려) · 예산 초과 시 사전 승인 · 메모리 · 스킬(SKILL.md 가져오기/내보내기) · 교육 모드·SDAIL·인트로/아웃트로 |
 | ⚠️ 구현했지만 **실제 환경에서 검증하지 못함** | **실제 Anthropic API 키로의 LIVE 실행**(이 개발 환경에 키가 없음) · 실제 GPU에서의 FPS · Render 배포본에 실제 로그인한 뒤의 화면·잠들기/깨기 · 윈도우·맥 더블클릭 실행 파일 · n8n/Notion/Webhook 실제 전송 · 실사형 GLB 캐릭터 교체 · 브라우저 음성(TTS) |
 | ⚠️ 부분 충족 | **실사형 3D 캐릭터** — 대표 양일동 + 직원 6명을 실사형 GLB(Microsoft Rocketbox, MIT)로 탑재. 사진 텍스처 기반의 **게임 품질 실사형**이며 초실사·한국인 스캔 모델은 아님. 외모는 대표가 준 참고 사진의 스타일(머리·옷·분위기)만 반영하고 실제 인물 얼굴은 복제하지 않음: [ASSET_LICENSES.md](ASSET_LICENSES.md) · **사무실** — 참고 이미지 없이 "강남 최고급 사무실"로 직접 디자인(모든 재질은 코드로 생성, 사진·외부 모델 미사용) |
-| ⬜ 미구현 (화면에 "미설정/수동"으로 표시) | ChatGPT·Gemini 모델, MCP 직접 연동, Gmail·Calendar·Drive·Sheets·Higgsfield·Vrew·Suno 자동 연동, 회원별 개인 계정(지금은 공용 회원 코드) |
+| ⬜ 미구현 (화면에 "미설정/수동"으로 표시) | Gemini 모델, MCP 직접 연동, Calendar·Drive·Vrew 자동 연동(ChatGPT·Gmail 초안·Sheets·Higgsfield 영상은 **실무 스튜디오**에서 연결 허브를 거쳐 사용 — 모의 서비스로만 검증, 실제 호출은 NOT TESTED / Suno 는 공개 API 가 없어 대표가 직접 제작), 회원별 개인 계정(지금은 공용 회원 코드) |
 
 인수 테스트 01~20의 항목별 판정(PASS / FAIL / NOT TESTED / BLOCKED): **[TEST_REPORT.md](TEST_REPORT.md)** · 진행 기록: [PROJECT_STATUS.md](PROJECT_STATUS.md)
 
@@ -111,7 +111,7 @@ LIVE를 켜려면 `.env.example`을 `.env`로 복사해 `ANTHROPIC_API_KEY`를 �
 ```bash
 npm test
 ```
-단위 + 통합 테스트 27종(모의 Claude 서버). API 키·비용 불필요, 약 15초.
+단위 + 통합 테스트 36종(모의 Claude 서버 + 실무 스튜디오용 모의 연결 허브·모의 n8n). API 키·비용 불필요, 약 15초.
 
 ```bash
 npm run test:browser

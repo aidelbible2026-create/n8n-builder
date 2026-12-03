@@ -8,6 +8,8 @@ import { SCENARIOS } from '../shared/scenarios';
 import { config, endpointIsMock } from './config';
 import { audit, db, getSetting, nowIso, readArtifact, setSetting } from './db';
 import { LiveRun } from './engine';
+import { StudioRun, studioConnections } from './studio';
+import { STUDIO_INFO, STUDIO_TYPES, normalizeStudioJob, studioNeeds } from '../shared/studio';
 import { addMemory, deleteMemory, listMemory, seedMemory, updateMemory, type MemScope } from './memory';
 import { deleteSkill, fromSkillMd, getSkill, listSkills, saveSkill, seedSkills, toSkillMd, type Skill } from './skills';
 import { connectorStatus, executeExternalAction } from './connectors';
@@ -114,6 +116,29 @@ app.post('/api/runs', (req, res) => {
   active.set(run.id, run);
   run.run().finally(() => setTimeout(() => active.delete(run.id), 60_000));
   res.json({ id: run.id });
+});
+
+// ───────────────────────────── 실무 스튜디오 (real work with outside services — see server/studio.ts)
+/** What is connected and what each kind of job would do. No secrets, no external calls. */
+app.get('/api/studio', (_req, res) => {
+  res.json({
+    connections: studioConnections(),
+    endpointIsMock: endpointIsMock(),
+    limits: { maxVideoCredits: config.studio.maxVideoCredits, videoModel: config.studio.videoModel, videoResolution: config.studio.videoResolution, perRunUsd: config.budgets.perRunUsd },
+    types: STUDIO_TYPES.map((t) => ({ id: t, ...STUDIO_INFO[t] })),
+  });
+});
+/** Creates the job. It only RECEIVES it: the first thing the run does is ask the 대표 for the 1차 승인. */
+app.post('/api/studio/runs', (req, res) => {
+  const n = normalizeStudioJob(req.body);
+  if ('error' in n) return res.status(400).json({ error: n.error });
+  const needs = studioNeeds(n.job, studioConnections());
+  if (needs.missing.length) return res.status(400).json({ error: `아직 연결되지 않아 이 작업을 시작할 수 없습니다: ${needs.missing.join(' / ')}`, missing: needs.missing });
+  if (currentLive()) return res.status(409).json({ error: '이미 실행 중인 LIVE 업무가 있습니다. 완료 또는 중단 후 다시 시도하세요.' });
+  const run = new StudioRun(n.job, broadcast);
+  active.set(run.id, run);
+  run.run().finally(() => setTimeout(() => active.delete(run.id), 60_000));
+  res.json({ id: run.id, skipped: needs.skipped });
 });
 
 app.post('/api/runs/:id/control', (req, res) => {

@@ -111,6 +111,9 @@ export function startMockClaude(port = 0): Promise<MockServer> {
       let text: string;
       if (required.includes('subtasks')) { const p = planJson(user); p.needs_meeting = control.meeting; text = JSON.stringify(p); }
       else if (required.includes('items')) text = JSON.stringify(reviewJson(user, control.reviseCount));
+      // 실무 스튜디오 (server/studio.ts)
+      else if (required.includes('prompt_en')) text = JSON.stringify({ title: '모의 영상 제목', concept: `${TAG} 강의실에 아침 햇살이 드는 한 장면.`, prompt_en: `A bright university classroom at sunrise, slow dolly-in, warm light (mock prompt${user.includes('[대표 수정 요청') ? ', revised' : ''})`, caption_ko: '모의 게시 문구입니다.', hashtags: ['#AI', '#모의'] });
+      else if (required.includes('lyrics')) text = JSON.stringify({ title: '모의 노래 제목', style: 'K-pop ballad, 80 BPM, piano, warm female vocal (mock)', exclude: 'metal, screaming', lyrics: `[Verse 1]\n${user.includes('ChatGPT가 쓴 가사 초안') ? '초안을 다듬은' : '처음부터 쓴'} 모의 가사 (실제 AI 아님)\n[Chorus]\n함께 배우는 AI`, notes: `${TAG} 운율을 맞췄습니다.` });
       else if (required.includes('decisions')) text = JSON.stringify({ decisions: [`${TAG} 결과물은 Markdown으로 통일`, '출처를 반드시 표기'], followups: ['각자 초안 작성 후 CHECK 검증'] });
       else if (user.includes('[회의 안건]')) text = `${TAG} 제 관점에서는 결과물 형식을 먼저 맞추는 것이 좋겠습니다. 근거와 출처를 함께 정리하겠습니다.`;
       else if (user.includes('최종 보고서를 작성하라')) text = `# 최종 보고서\n\n> ${TAG}\n\n## 요약\n- 하위 업무 결과물을 통합했습니다(모의).${user.includes('[대표 반려 의견') ? '\n- 대표 반려 의견을 반영했습니다(모의).' : ''}\n\n## 결과물 목록\n- 직원별 결과물은 결과물 보관함을 참고하세요.\n\n## 품질 검증 결과\n- CHECK 검증 완료(모의).\n\n## 대표 결정이 필요한 사항\n- 없음\n\n## 다음 단계\n- 승인 후 보관`;

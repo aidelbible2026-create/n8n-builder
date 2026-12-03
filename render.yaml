@@ -8,7 +8,14 @@
 # 무료 요금제의 한계(자세한 내용: ai-digital-office/docs/DEPLOY_ONLINE.md)
 #   - 15분 동안 접속이 없으면 잠들고, 다음 접속 때 깨어나는 데 1분쯤 걸립니다.
 #   - 저장 공간이 유지되지 않습니다. 서버가 다시 켜지면 LIVE 기록·기억·바꾼 직원 이름이 초기화됩니다.
-#   - ANTHROPIC_API_KEY 는 넣지 않아도 됩니다(DEMO·REPLAY 는 키 없이 동작). LIVE 는 유료 API 를 씁니다.
+#   - 서버가 다시 켜지면 승인을 기다리던 LIVE·실무 스튜디오 작업도 사라집니다(실행 중에는 화면을 열어 두세요).
+#
+# 실제 업무(LIVE·실무 스튜디오)를 쓰려면 — 아래 값도 Render 화면(서비스 → Environment)에만 입력합니다.
+#   ANTHROPIC_API_KEY  Claude API 키(platform.claude.com). 없으면 DEMO·REPLAY 만 동작. 사용한 만큼 과금.
+#   HUB_URL / HUB_SECRET       n8n "연결 허브" 웹훅 주소와 암호 — Higgsfield·노션·구글시트·지메일·ChatGPT 연결
+#   N8N_BASE_URL / N8N_API_KEY n8n 주소와 API 키 — 워크플로 저장·시험 실행
+# 이미 만들어진 서비스에는 이 파일을 고쳐도 값 입력 창이 다시 뜨지 않습니다.
+# Render 대시보드 → 서비스 → Environment → Add Environment Variable 로 직접 추가한 뒤 다시 배포하세요.
 services:
   - type: web
     name: ai-digital-office
@@ -27,6 +34,26 @@ services:
         generateValue: true
       - key: PUBLIC_MODE
         value: "1"
+      # ── 실제 업무용(선택). 값은 Render 화면에만 입력 — 이 파일에 적지 마세요.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: HUB_URL
+        sync: false
+      - key: HUB_SECRET
+        sync: false
+      - key: N8N_BASE_URL
+        sync: false
+      - key: N8N_API_KEY
+        sync: false
+      # 비용 안전장치(USD·크레딧). 넘기 전에 대표 승인을 요청하거나 실행을 막습니다.
+      - key: BUDGET_PER_RUN_USD
+        value: "2"
+      - key: BUDGET_DAILY_USD
+        value: "5"
+      - key: BUDGET_MONTHLY_USD
+        value: "30"
+      - key: STUDIO_MAX_VIDEO_CREDITS
+        value: "100"
       # Node.js 버전 고정(이 버전대에서 자동 시험 통과를 확인). 지정하지 않으면 최신 버전이 잡힐 수 있습니다.
       - key: NODE_VERSION
         value: "24.22.1"
