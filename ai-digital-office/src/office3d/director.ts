@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AgentId, OfficeEvent } from '../../shared/types';
 import { AGENT_IDS } from '../../shared/types';
 import { AGENTS, TOOL_LABEL_KO, withAgentNames } from '../../shared/agents';
-import { dialogueFor, type DialogueLine } from '../../shared/dialogue';
+import { dialogueFor, strollLines, type DialogueLine, type StrollKind } from '../../shared/dialogue';
 import type { Activity } from './pose';
 import { CEO_SEAT, CEO_VISIT, LOUNGE_SPOTS, MEETING_SEATS, type Spot, deskSeat, deskVisitSpot } from './layout';
 import { drawMeetingDisplay, drawMonitor } from './office';
@@ -14,8 +14,12 @@ import { useStore } from '../state/store';
  *
  * Every visible action of an AI employee is a reaction to an OfficeEvent that
  * came from the backend (LIVE), from a recorded run (REPLAY) or from the
- * labelled DEMO script. The director never invents work; the only autonomous
- * behaviour is idle-time rest in the lounge while an agent has no task.
+ * labelled DEMO script. The director never invents work. The only autonomous
+ * behaviour is ambient and clearly not work:
+ *   · idle-time rest in the lounge while an agent has no task
+ *   · "대표 산책" — the 대표 avatar walks around, looks in on the team and makes small talk
+ *     (fixed phrases marked "잡담"; it creates no events, never takes anyone off real work and
+ *     walks straight back to the desk the moment work needs the 대표). See tickCeo().
  */
 
 interface VisualTask {
@@ -37,6 +41,17 @@ interface AgentQ {
   inLounge: boolean;
   workActivity: Activity;
 }
+
+/** places where the 대표 just stands for a moment on a walk; `near` ones are close enough to use while work is running */
+const LOOK_SPOTS: (Spot & { near?: boolean; act?: Activity })[] = [
+  { x: 1.6, z: -7.8, face: Math.PI, near: true }, // by the windows
+  { x: -1.6, z: -7.8, face: Math.PI, near: true },
+  { x: 0, z: -1.2, face: Math.PI, near: true }, // looking over the team
+  { x: 4.4, z: -0.8, face: Math.PI / 2, near: true, act: 'reading' }, // printer
+  { x: -4.3, z: 2.1, face: -Math.PI / 2, act: 'reading' }, // bookshelf
+  { x: 0, z: 5.7, face: 0 }, // reception
+  { x: 7.0, z: 5.3, face: Math.PI / 2 }, // server room door
+];
 
 const WORK_ACT: Record<AgentId, Activity> = { ATLAS: 'typing', LUMI: 'typing', NOAH: 'typing', CODE: 'typing', PIXEL: 'typing', CHECK: 'reading' };
 
@@ -85,7 +100,7 @@ export class Director {
     this.lines = this.lines.filter((x) => x.at > this.t);
     for (const { line } of due) {
       this.log(`SAY ${line.speaker}${line.to ? ' → ' + line.to : ''}: ${line.text}`);
-      this.world.say(line.speaker, line.text, line.seconds, line.to);
+      this.world.say(line.speaker, line.text, line.seconds, line.to, line.chat ? 'chat' : 'work');
       // the listener of a request looks up; someone who answers nods
       if (line.speaker !== 'CEO' && line.to && line.at > 0) this.world.chars[line.speaker].nod();
     }
@@ -98,6 +113,8 @@ export class Director {
    */
   private ceoReact(activity: 'idle' | 'talking' | 'listening' | 'reading', lookAt: AgentId | null, seconds = 0) {
     const ceo = this.world.ceo;
+    this.ceoHome(true); // out on a walk → back to the desk first (walking)
+    this.ceoDutyUntil = Math.max(this.ceoDutyUntil, this.t + (seconds || 4) + 5);
     ceo.command({ spot: CEO_SEAT, activity, lookAt: lookAt ? this.head(lookAt) : null });
     if (activity === 'talking' && seconds) ceo.talk(seconds);
     this.ceoIdleAt = seconds ? this.t + seconds : Infinity;
@@ -153,7 +170,8 @@ export class Director {
   tick(dt: number) {
     this.t += dt;
     this.playLines();
-    if (this.t >= this.ceoIdleAt) { this.ceoIdleAt = Infinity; this.world.ceo.command({ spot: CEO_SEAT, activity: 'idle', lookAt: null }); }
+    if (this.t >= this.ceoIdleAt) { this.ceoIdleAt = Infinity; if (this.stroll.state === 'seat') this.world.ceo.command({ spot: CEO_SEAT, activity: 'idle', lookAt: null }); }
+    this.tickCeo(dt);
     for (const id of AGENT_IDS) {
       const Q = this.q[id];
       // running behind the real work events → keep conversations short and walk briskly (never skip or teleport)
@@ -169,7 +187,7 @@ export class Director {
       if (!idle) { Q.idleSince = this.t; continue; }
       const idleFor = this.t - Q.idleSince;
       if (!Q.inLounge && idleFor > 35 + (AGENT_IDS.indexOf(id) * 9)) {
-        const taken = new Set(AGENT_IDS.filter((a) => this.q[a].inLounge).map((a) => (this.q[a].current?.tag ?? '')));
+        const taken = this.loungeTaken();
         const idx = LOUNGE_SPOTS.findIndex((_, i) => !taken.has(`lounge${i}`));
         if (idx >= 0) {
           Q.queue = [];
@@ -183,6 +201,306 @@ export class Director {
         Q.idleSince = this.t;
       }
     }
+  }
+
+
+  // ───────────────────────── 대표 산책 (ambient — never work)
+  /**
+   * The 대표 avatar does not only sit: when nothing needs them at the desk they walk around the office,
+   * look in on the team and make small talk, sometimes take an idle employee for a coffee in the lounge.
+   *
+   * Rules (CLAUDE.md §1/§2/§6):
+   *  · display only — no OfficeEvent is created, nothing is stored, no API is called;
+   *  · every bubble is a fixed phrase from shared/dialogue.ts (STROLL_CHAT) and is marked "잡담";
+   *  · nobody is taken off real work: a two-way chat / coffee only with an employee who has no task,
+   *    an employee who is working just gets a word of thanks and keeps working;
+   *  · the moment work needs the 대표 (instruction, report, approval, directive) the walk ends and the
+   *    대표 walks — never jumps — back to the desk;
+   *  · can be switched off ("🚶 대표 산책"), and rests while the run is paused or in the 대표 시점 camera.
+   */
+  private stroll = {
+    state: 'seat' as 'seat' | 'walking' | 'at' | 'returning',
+    nextAt: 10, leaveAt: 0, startedAt: 0, stops: 0, plan: 3, seq: 0, pick: 0, last: '',
+    kind: null as StrollKind | 'look' | null,
+    guest: null as AgentId | null, guestSpot: null as Spot | null,
+    then: null as 'lounge' | null, waitGuest: false,
+    /** the sofa seat the 대표 is using (so that no employee is sent to the same seat) */
+    loungeIdx: null as number | null,
+  };
+  /** lounge places that are in use: resting employees and the 대표's sofa seat */
+  private loungeTaken() {
+    const taken = new Set(AGENT_IDS.filter((a) => this.q[a].inLounge).map((a) => this.q[a].current?.tag ?? ''));
+    if (this.stroll.loungeIdx !== null) taken.add(`lounge${this.stroll.loungeIdx}`);
+    return taken;
+  }
+  private ceoDutyUntil = 0;
+  private ceoWaiters: { fn: () => void; deadline: number }[] = [];
+  private seed = 20261203;
+  private rand() { this.seed = (this.seed * 1664525 + 1013904223) >>> 0; return this.seed / 4294967296; }
+
+  /** Run `fn` once the 대표 is back in the chair (or after `maxWait` seconds — work never waits long for the walk). */
+  private whenCeoHome(fn: () => void, maxWait: number) {
+    if (this.world.ceo.isSeated && this.stroll.state === 'seat') fn();
+    else this.ceoWaiters.push({ fn, deadline: this.t + maxWait });
+  }
+
+  /** Is the 대표 needed at the desk right now? */
+  private ceoDuty() {
+    const S = useStore.getState();
+    if (this.t < this.ceoDutyUntil) return true;
+    if (S.cameraMode === 'ceo_fp') return true;
+    if (S.approvals.some((a) => a.status === 'pending')) return true;
+    return AGENT_IDS.some((id) => this.q[id].current?.tag === 'ceo' || this.q[id].queue.some((x) => x.tag === 'ceo'));
+  }
+
+  /** Work needs the 대표: end the walk and go back to the desk (walking). */
+  private ceoHome(hurry: boolean) {
+    const st = this.stroll;
+    if (st.state === 'seat') return;
+    this.endCeoChat();
+    st.state = 'seat';
+    st.stops = 0;
+    st.nextAt = Math.max(st.nextAt, this.t + 12);
+    this.world.ceo.hurry = hurry;
+    this.world.ceo.command({ spot: CEO_SEAT, activity: 'idle', lookAt: null });
+    this.log('CEO stroll → desk (needed)');
+  }
+
+  private ceoReturn() {
+    this.stroll.state = 'returning';
+    this.world.ceo.hurry = false;
+    this.world.ceo.command({ spot: CEO_SEAT, activity: 'idle', lookAt: null });
+    this.log('CEO stroll → desk');
+  }
+
+  private sayLines(lines: DialogueLine[], delay = 0) {
+    for (const line of lines) this.lines.push({ at: this.t + delay + line.at, line });
+    this.playLines();
+  }
+
+  /** The chat is over: forget unsaid small talk and give the employee back exactly as they were. */
+  private endCeoChat() {
+    const st = this.stroll;
+    this.lines = this.lines.filter((x) => !x.line.chat);
+    const id = st.guest;
+    if (id && st.guestSpot) {
+      const Q = this.q[id], c = this.world.chars[id];
+      // …unless real work has already moved them on
+      if (!Q.queue.length && !c.isMoving && Math.hypot(c.pos.x - st.guestSpot.x, c.pos.z - st.guestSpot.z) < 0.25) {
+        const lounge = !!Q.current?.tag?.startsWith('lounge');
+        c.command({ spot: st.guestSpot, activity: lounge ? Q.current!.activity : this.isFree(id) ? 'idle' : Q.workActivity, lookAt: null });
+      }
+    }
+    st.guest = null; st.guestSpot = null; st.then = null; st.kind = null; st.waitGuest = false; st.loungeIdx = null;
+    if (!this.world.ceo.isMoving) this.world.ceo.setActivity('idle');
+  }
+
+  private isFree(id: AgentId) { const s = useStore.getState().agents[id].status; return s === 'idle' || s === 'done'; }
+  /** sitting at their own desk with nothing queued */
+  private atOwnDesk(id: AgentId) {
+    const c = this.world.chars[id], s = deskSeat(id), Q = this.q[id];
+    return c.isSeated && !Q.queue.length && (Q.current === null || Q.arrivedAt !== null) && Math.hypot(c.pos.x - s.x, c.pos.z - s.z) < 0.2;
+  }
+
+  /** a free place beside someone's desk that no employee is using or heading for */
+  private ceoDeskSpot(id: AgentId): Spot | null {
+    const near = (p: { x: number; z: number }, s: Spot) => Math.hypot(p.x - s.x, p.z - s.z) < 0.9;
+    for (const slot of [0, 1]) {
+      const s = deskVisitSpot(id, slot);
+      if (!this.world.nav.isFreeWorld(s.x, s.z)) continue;
+      const wanted = AGENT_IDS.some((a) => (a !== id && near(this.world.chars[a].pos, s)) || (!!this.q[a].current && this.q[a].arrivedAt === null && near(this.q[a].current!.spot, s)) || this.q[a].queue.some((x) => near(x.spot, s)));
+      if (!wanted) return s;
+    }
+    return null;
+  }
+
+  /**
+   * Where the 대표 can be to chat with someone at lounge place `idx`:
+   * the sofa is narrow, so there the 대표 sits down on the next free seat; at the coffee counter they stand facing each other.
+   */
+  private ceoLoungeSpot(idx: number, guest: AgentId): { spot: Spot; seat: number | null } | null {
+    const t = LOUNGE_SPOTS[idx], nav = this.world.nav;
+    const taken = this.loungeTaken();
+    if (t.sit) {
+      const seat = [1, 0, 1][idx];
+      return seat === undefined || taken.has(`lounge${seat}`) ? null : { spot: LOUNGE_SPOTS[seat], seat };
+    }
+    const clear = (x: number, z: number) => nav.isFreeWorld(x, z)
+      && !AGENT_IDS.some((id) => id !== guest && Math.hypot(this.world.chars[id].pos.x - x, this.world.chars[id].pos.z - z) < 0.9)
+      && !LOUNGE_SPOTS.some((s, i) => i !== idx && taken.has(`lounge${i}`) && Math.hypot(s.x - x, s.z - z) < 0.9);
+    for (const [dx, dz] of [[1.35, 0.15], [1.25, -0.6], [1.25, 0.7], [0.3, 1.35], [0.3, -1.35], [1.7, 0]]) {
+      const x = t.x + dx, z = t.z + dz;
+      if (clear(x, z)) return { spot: { x, z, face: Math.atan2(t.x - x, t.z - z) }, seat: null };
+    }
+    return null;
+  }
+
+  private ceoGo(spot: Spot, lookAt: VisualTask['lookAt'], onArrive: () => void) {
+    const st = this.stroll;
+    st.state = 'walking';
+    st.startedAt = this.t;
+    const seq = ++st.seq;
+    this.world.ceo.hurry = false;
+    this.world.ceo.command({ spot, activity: 'idle', lookAt: lookAt ?? null, onArrive: () => { if (st.seq === seq && st.state === 'walking') { st.state = 'at'; onArrive(); } } });
+  }
+
+  private ceoNextStop() {
+    const st = this.stroll, S = useStore.getState();
+    const opts: { key: string; w: number; go: () => void }[] = [];
+    for (const id of AGENT_IDS) {
+      if (this.atOwnDesk(id)) {
+        const status = S.agents[id].status;
+        if (this.isFree(id)) {
+          opts.push({ key: `chat:${id}`, w: 3, go: () => this.ceoVisitDesk(id, this.rand() < 0.3 ? 'play' : 'idle') });
+          if (!this.runActive) opts.push({ key: `coffee:${id}`, w: 2, go: () => this.ceoVisitDesk(id, 'coffee') });
+        } else if (status === 'working' || status === 'reviewing') opts.push({ key: `cheer:${id}`, w: 2, go: () => this.ceoVisitDesk(id, 'working') });
+      }
+      const Q = this.q[id];
+      if (Q.inLounge && Q.arrivedAt !== null && Q.current?.tag?.startsWith('lounge') && this.isFree(id) && this.ceoLoungeSpot(Number(Q.current.tag.slice(6)), id)) opts.push({ key: `lounge:${id}`, w: 3, go: () => this.ceoToLounge(id) });
+    }
+    LOOK_SPOTS.forEach((s, i) => { if ((s.near || !this.runActive) && this.world.nav.isFreeWorld(s.x, s.z)) opts.push({ key: `look:${i}`, w: 1, go: () => this.ceoLook(s) }); });
+    // not the same person / place twice in a row
+    const lastWho = st.last.split(':')[1];
+    const pool = opts.filter((o) => o.key.split(':')[1] !== lastWho);
+    const list = pool.length ? pool : opts;
+    if (!list.length) { this.ceoReturn(); return; }
+    let r = this.rand() * list.reduce((n, o) => n + o.w, 0);
+    const choice = list.find((o) => (r -= o.w) < 0) ?? list[list.length - 1];
+    st.last = choice.key;
+    this.log(`CEO stroll: ${choice.key}`);
+    choice.go();
+  }
+
+  private ceoLook(s: Spot & { act?: Activity }) {
+    const st = this.stroll;
+    st.kind = 'look';
+    this.ceoGo({ x: s.x, z: s.z, face: s.face }, null, () => { this.world.ceo.setActivity(s.act ?? 'idle'); st.leaveAt = this.t + 5 + this.rand() * 4; });
+  }
+
+  private ceoVisitDesk(id: AgentId, kind: StrollKind) {
+    const st = this.stroll;
+    const spot = this.ceoDeskSpot(id);
+    if (!spot) { st.stops++; this.ceoReturn(); return; }
+    st.kind = kind;
+    this.ceoGo(spot, this.head(id), () => {
+      // look again on arrival: the employee may have been given real work (or left) in the meantime
+      if (!this.atOwnDesk(id)) { st.leaveAt = this.t + 1.5; return; }
+      let k: StrollKind = this.isFree(id) ? kind : 'working';
+      if (k === 'coffee' && this.runActive) k = 'idle';
+      st.kind = k;
+      this.sayLines(strollLines(k, id, st.pick++));
+      this.world.ceo.setActivity(k === 'play' ? 'presenting' : 'talking');
+      if (k === 'working') { this.world.chars[id].nod(); st.leaveAt = this.t + 4.5; return; }
+      st.guest = id;
+      st.guestSpot = deskSeat(id);
+      this.world.chars[id].command({ spot: st.guestSpot, activity: 'listening', lookAt: this.ceoHead });
+      st.then = k === 'coffee' ? 'lounge' : null;
+      st.leaveAt = this.t + (k === 'coffee' ? 6.4 : 8);
+    });
+  }
+
+  /** Coffee break: join an employee who is resting in the lounge, or walk there together after an invitation. */
+  private ceoToLounge(id: AgentId) {
+    const st = this.stroll, Q = this.q[id];
+    const giveUp = () => { this.endCeoChat(); st.stops++; this.ceoReturn(); };
+    let idx: number;
+    let place: ReturnType<Director['ceoLoungeSpot']>;
+    let guestSpot: Spot;
+    if (Q.inLounge && Q.current?.tag?.startsWith('lounge')) {
+      idx = Number(Q.current.tag.slice(6));
+      place = this.ceoLoungeSpot(idx, id);
+      if (!place) { giveUp(); return; }
+      guestSpot = Q.current.spot;
+    } else {
+      this.endCeoChat();
+      // invitation accepted — only someone with no task, and never while a run is active
+      if (this.runActive || !this.isFree(id) || !this.atOwnDesk(id)) { giveUp(); return; }
+      const taken = this.loungeTaken();
+      // the coffee counter first (standing, facing each other), else the sofa
+      const pick = [3, 4, 0, 1].find((i) => !taken.has(`lounge${i}`) && !!this.ceoLoungeSpot(i, id));
+      if (pick === undefined) { giveUp(); return; }
+      idx = pick;
+      place = this.ceoLoungeSpot(idx, id)!;
+      const base = LOUNGE_SPOTS[idx];
+      const spot: Spot = base.sit ? base : { ...base, face: Math.atan2(place.spot.x - base.x, place.spot.z - base.z) };
+      // the same ambient rest the idle behaviour uses: any real task interrupts it at once
+      Q.queue = [];
+      this.push(id, { spot, activity: 'listening', dwell: 40, tag: `lounge${idx}`, lookAt: this.ceoHead });
+      Q.inLounge = true;
+      guestSpot = spot;
+    }
+    Q.idleSince = this.t; // stays until the 대표 has walked over
+    st.kind = 'lounge'; st.guest = id; st.guestSpot = guestSpot; st.then = null;
+    st.loungeIdx = place.seat;
+    this.log(`CEO to lounge with ${id} (place ${idx}${place.seat !== null ? `, sits on ${place.seat}` : ''})`);
+    this.ceoGo(place.spot, this.head(id), () => { st.waitGuest = true; st.leaveAt = this.t + 30; });
+  }
+
+  private tickCeo(dt: number) {
+    const S = useStore.getState();
+    const st = this.stroll, ceo = this.world.ceo;
+    if (this.ceoWaiters.length) {
+      const home = ceo.isSeated && st.state === 'seat';
+      this.ceoWaiters = this.ceoWaiters.filter((w) => { if (home || this.t >= w.deadline) { w.fn(); return false; } return true; });
+    }
+    if (!S.ceoStroll || this.ceoDuty()) {
+      if (st.state !== 'seat') this.ceoHome(S.ceoStroll);
+      st.nextAt = Math.max(st.nextAt, this.t + 8);
+      return;
+    }
+    // paused: the scene stays as it is so the lecturer can talk about it
+    if (S.paused) { st.nextAt += dt; st.leaveAt += dt; st.startedAt += dt; return; }
+    switch (st.state) {
+      case 'seat':
+        if (this.t >= st.nextAt && !ceo.isMoving) { st.stops = 0; st.plan = 2 + Math.floor(this.rand() * 3); this.ceoNextStop(); }
+        break;
+      case 'walking':
+        if (this.t - st.startedAt > 70) { this.endCeoChat(); this.ceoReturn(); } // could not get there → go back
+        else if (st.kind === 'lounge' && st.guest && !this.q[st.guest].inLounge) {
+          // real work called the employee away while the 대표 was walking over → no need to go on
+          this.log(`CEO lounge: ${st.guest} was called away`);
+          this.endCeoChat(); st.stops++;
+          if (st.stops >= st.plan) this.ceoReturn(); else this.ceoNextStop();
+        }
+        break;
+      case 'at': {
+        if (st.waitGuest && st.guest) {
+          // lounge: start chatting when the employee has sat down; give up if real work took them away
+          const Q = this.q[st.guest], c = this.world.chars[st.guest];
+          if (!Q.inLounge) { st.leaveAt = this.t; st.waitGuest = false; }
+          else if (Q.current?.tag?.startsWith('lounge') && Q.arrivedAt !== null && !c.isMoving) {
+            st.waitGuest = false;
+            const id = st.guest;
+            Q.idleSince = this.t; // stays for the chat
+
+            this.sayLines(strollLines('lounge', id, st.pick++));
+            this.sayLines(strollLines(this.rand() < 0.5 ? 'play' : 'lounge', id, st.pick++), 7.8);
+            ceo.setActivity('talking');
+            c.command({ spot: st.guestSpot!, activity: 'listening', lookAt: this.ceoHead });
+            if (!c.isSeated) c.turnTo(Math.atan2(ceo.pos.x - c.pos.x, ceo.pos.z - c.pos.z));
+            st.leaveAt = this.t + 16;
+          }
+        }
+        // an employee needs this very spot for real work → the 대표 steps aside
+        const needed = AGENT_IDS.some((id) => id !== st.guest && !!this.q[id].current && !this.q[id].current!.tag?.startsWith('lounge') && this.q[id].arrivedAt === null && Math.hypot(this.q[id].current!.spot.x - ceo.pos.x, this.q[id].current!.spot.z - ceo.pos.z) < 0.9);
+        if (!needed && this.t < st.leaveAt) break;
+        if (!needed && st.then === 'lounge' && st.guest) { this.ceoToLounge(st.guest); break; }
+        this.log(`CEO leaves ${st.kind ?? '-'}${st.guest ? ' ' + st.guest : ''}${needed ? ' (spot needed for work)' : ''}`);
+        this.endCeoChat();
+        st.stops++;
+        if (st.stops >= st.plan) this.ceoReturn(); else this.ceoNextStop();
+        break;
+      }
+      case 'returning':
+        if (ceo.isSeated) { st.state = 'seat'; st.nextAt = this.t + 12 + this.rand() * 10; }
+        break;
+    }
+  }
+
+  /** tests and debugging: what the 대표's walk is doing */
+  debugStroll() {
+    const st = this.stroll, c = this.world.ceo;
+    return { state: st.state, kind: st.kind, guest: st.guest, last: st.last, stops: st.stops, plan: st.plan, nextIn: +(st.nextAt - this.t).toFixed(1), duty: this.ceoDuty(), pos: [+c.pos.x.toFixed(2), +c.pos.z.toFixed(2)], phase: c.phase, act: c.activityNow };
   }
 
   private visitSpot(target: AgentId) {
@@ -225,7 +543,8 @@ export class Director {
       case 'TASK_RECEIVED': {
         this.runActive = true;
         this.visitSlots.clear();
-        this.push('ATLAS', { spot: CEO_VISIT[0], activity: 'listening', dwell: 5.5, lookAt: this.ceoHead, onArrive: () => { this.ceoReact('talking', 'ATLAS', 3); this.converse(e); } }, true);
+        this.ceoHome(true);
+        this.push('ATLAS', { spot: CEO_VISIT[0], activity: 'listening', dwell: 5.5, tag: 'ceo', lookAt: this.ceoHead, onArrive: () => this.whenCeoHome(() => { this.ceoReact('talking', 'ATLAS', 3); this.converse(e); }, 4) }, true);
         focus('ATLAS', 'ceo');
         break;
       }
@@ -374,7 +693,8 @@ export class Director {
       }
       case 'APPROVAL_REQUIRED': {
         const who = actor ?? 'ATLAS';
-        this.push(who, { spot: CEO_VISIT[0], activity: 'waiting', dwell: 1, lookAt: this.ceoHead, onArrive: () => { this.converse(e); this.ceoReact('listening', who); } });
+        this.ceoHome(true);
+        this.push(who, { spot: CEO_VISIT[0], activity: 'waiting', dwell: 1, tag: 'ceo', lookAt: this.ceoHead, onArrive: () => this.whenCeoHome(() => { this.converse(e); this.ceoReact('listening', who); }, 6) });
         focus(who, 'ceo');
         break;
       }
@@ -398,7 +718,8 @@ export class Director {
           this.toDesk(actor, 'error');
         } else {
           this.runActive = false;
-          this.push('ATLAS', { spot: CEO_VISIT[0], activity: 'talking', dwell: 4, lookAt: this.ceoHead, onArrive: () => { this.world.say('ATLAS', `오류 보고: ${e.error_message ?? e.current_action}`, 7, 'CEO'); this.ceoReact('listening', 'ATLAS', 7); } });
+          this.ceoHome(true);
+          this.push('ATLAS', { spot: CEO_VISIT[0], activity: 'talking', dwell: 4, tag: 'ceo', lookAt: this.ceoHead, onArrive: () => { this.world.say('ATLAS', `오류 보고: ${e.error_message ?? e.current_action}`, 7, 'CEO'); this.ceoReact('listening', 'ATLAS', 7); } });
           this.toDesk('ATLAS', 'idle');
           focus('ATLAS', 'ceo');
         }
@@ -430,6 +751,9 @@ export class Director {
     this.runActive = false;
     this.lines = [];
     this.world.clearBubbles();
+    // the 대표 was out on a walk: the chat is over, walk back to the desk (the next walk starts later)
+    this.ceoWaiters = [];
+    if (this.stroll.state !== 'seat') { this.endCeoChat(); this.ceoReturn(); }
     for (const id of AGENT_IDS) {
       this.q[id].queue = [];
       this.q[id].inLounge = false;

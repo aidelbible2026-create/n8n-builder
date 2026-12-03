@@ -4,7 +4,7 @@ import { AGENT_IDS } from '../../shared/types';
 import { AGENTS, LOCATION_LABEL_KO, TOOL_LABEL_KO, agentNames } from '../../shared/agents';
 import { EVENT_EDU } from '../../shared/education';
 
-export type CameraMode = 'overview' | 'free' | 'follow' | 'closeup' | 'meeting' | 'ceo_office' | 'ceo_fp' | 'cinematic';
+export type CameraMode = 'overview' | 'free' | 'follow' | 'closeup' | 'meeting' | 'ceo_office' | 'ceo_fp' | 'ceo_follow' | 'cinematic';
 export type Tab = 'monitor' | 'command' | 'studio' | 'projects' | 'staff' | 'meeting' | 'knowledge' | 'tools' | 'skills' | 'artifacts' | 'costs' | 'lecture' | 'settings';
 
 export interface AgentLive {
@@ -74,6 +74,8 @@ interface Store {
   voice: boolean;
   /** show speech bubbles (and the dotted talk line) between employees */
   bubbles: boolean;
+  /** 대표 산책: the 대표 avatar walks around and chats with staff when nothing needs them at the desk (display only) */
+  ceoStroll: boolean;
   serverOnline: boolean;
   /** online mode: the server requires a login; `user` is who is logged in (null on a local PC without login) */
   authRequired: boolean;
@@ -136,6 +138,7 @@ export const useStore = create<Store>((set, get) => ({
   eduMode: true,
   voice: false,
   bubbles: true,
+  ceoStroll: true,
   serverOnline: false,
   authRequired: false,
   user: null,

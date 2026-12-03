@@ -34,6 +34,13 @@ IMAGES = {
     'meeting': '02-demo-meeting.jpg',
     'rename': '11-rename-staff.jpg',
     'login': '15-online-login.jpg',
+    'studio': '16-studio-tab.jpg',
+    'studio_start': '17-studio-approval-start.jpg',
+    'studio_video': '18-studio-approval-video.jpg',
+    'studio_suno': '19-studio-suno.jpg',
+    'dock': '20-command-dock.jpg',
+    'stroll': '21-ceo-stroll.jpg',
+    'coffee': '22-ceo-coffee.jpg',
 }
 # "화면 읽는 법" 그림 위의 번호 위치 (사진 너비·높이에 대한 %, 1600×900 화면 기준)
 PINS = [(34, 4.5), (17, 16), (68, 13), (38, 50), (20, 71), (87, 38), (11, 89), (45, 89), (87, 89)]

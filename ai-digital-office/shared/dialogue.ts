@@ -20,6 +20,8 @@ export interface DialogueLine {
   at: number;
   /** how long the bubble stays */
   seconds: number;
+  /** small talk on the 대표's walk (fixed phrase, not work, not model output) — shown with a "잡담" mark */
+  chat?: boolean;
 }
 
 const isAgent = (x: unknown): x is AgentId => AGENT_IDS.includes(x as AgentId);
@@ -101,4 +103,51 @@ export function dialogueFor(e: OfficeEvent): DialogueLine[] {
     default:
       return [];
   }
+}
+
+// ───────────────────────── 대표 산책 (ambient small talk — NOT work)
+/**
+ * Fixed small-talk lines for the 대표's walk around the office ("대표 산책").
+ *
+ * These are screen decoration only: not model output, not a work event, never stored, never billed.
+ * Every bubble made from them carries `chat: true`, and the office draws it with a "잡담" mark so that
+ * nobody mistakes it for real work. `{name}` is replaced by the employee's display name.
+ */
+export type StrollKind = 'idle' | 'working' | 'coffee' | 'lounge' | 'play';
+export const STROLL_CHAT: Record<StrollKind, [ceo: string, reply: string][]> = {
+  // an employee with no task: a short two-way chat
+  idle: [
+    ['{name}님, 오늘 컨디션은 어때요?', '좋습니다, 대표님! 언제든 맡겨 주세요.'],
+    ['{name}님, 요즘 불편한 점은 없어요?', '괜찮습니다. 챙겨 주셔서 감사합니다.'],
+    ['{name}님, 점심은 맛있게 먹었어요?', '네, 든든하게 먹었습니다!'],
+    ['{name}님, 자리는 편해요?', '네, 아주 편합니다, 대표님.'],
+  ],
+  // an employee in the middle of real work: the 대표 only says a word of thanks — the employee keeps working
+  working: [
+    ['{name}님, 수고가 많아요.', ''],
+    ['{name}님, 천천히 꼼꼼하게 부탁해요.', ''],
+    ['{name}님, 필요한 게 있으면 바로 말해요.', ''],
+  ],
+  coffee: [
+    ['{name}님, 커피 한잔할까요?', '좋아요, 대표님! 같이 가요.'],
+    ['{name}님, 잠깐 쉬었다 할까요?', '네, 대표님. 휴게 공간으로 가시죠.'],
+  ],
+  lounge: [
+    ['여기 커피가 제일 맛있네요.', '맞아요, 대표님. 한 잔 더 드릴까요?'],
+    ['다음 회식은 뭐가 좋을까요?', '저는 뭐든 좋습니다, 대표님!'],
+    ['요즘 재미있게 본 영화 있어요?', '추천할 게 있어요. 나중에 알려 드릴게요!'],
+  ],
+  play: [
+    ['{name}님, 가위바위보 한 판 할까요?', '좋아요! 가위, 바위, 보!'],
+    ['{name}님, 하이파이브 한번 할까요?', '네, 대표님! 짝!'],
+  ],
+};
+
+/** The two (or one) bubble lines of one small-talk moment. `pick` chooses the phrase (any integer). */
+export function strollLines(kind: StrollKind, agent: AgentId, pick: number): DialogueLine[] {
+  const list = STROLL_CHAT[kind];
+  const [ask, answer] = list[((pick % list.length) + list.length) % list.length];
+  const text = ask.replace('{name}', AGENTS[agent].name);
+  const lines = answer ? exchange('CEO', agent, text, answer) : [line('CEO', agent, text, 0, 3.6)];
+  return lines.map((l) => ({ ...l, chat: true }));
 }

@@ -18,6 +18,14 @@ export function setCamera(mode: CameraMode, agent: string | null = null) {
   worldRef?.setCameraMode(mode, (agent as never) ?? S.selected);
 }
 
+/** 추적 / 클로즈업 with nobody selected: pick the employee who is busiest right now (else the 총괄) so the buttons always work. */
+function pickAgentToWatch(): string {
+  const S = useStore.getState();
+  const busy = (id: string) => !['idle', 'done'].includes(S.agents[id as keyof typeof S.agents].status);
+  for (let i = S.events.length - 1; i >= 0; i--) { const a = S.events[i].agent_id; if ((AGENT_IDS as string[]).includes(a) && busy(a)) return a; }
+  return AGENT_IDS.find(busy) ?? 'ATLAS';
+}
+
 export function selectAgent(id: string | null) {
   const S = useStore.getState();
   S.set({ selected: id as never, tab: S.tab });
@@ -132,6 +140,7 @@ function LectureBar() {
   const auto = useStore((s) => s.autoCamera);
   const voice = useStore((s) => s.voice);
   const bubbles = useStore((s) => s.bubbles);
+  const stroll = useStore((s) => s.ceoStroll);
   const canStep = run && run.mode !== 'live';
   const toggleFs = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
   const wrap = (f: () => unknown) => async () => { try { await f(); } catch (e) { useStore.getState().set({ toast: (e as Error).message }); } };
@@ -152,6 +161,7 @@ function LectureBar() {
       <button className={auto ? 'on' : ''} onClick={() => setCamera(auto ? 'overview' : 'cinematic')}>🎥 자동 카메라</button>
       <button className={edu ? 'on' : ''} onClick={() => useStore.getState().set({ eduMode: !edu })}>🎓 교육 모드</button>
       <button className={bubbles ? 'on' : ''} title="직원끼리 주고받는 짧은 말을 말풍선으로 보여 줍니다. 업무 제목·지적 내용은 실제 이벤트에서 가져오고, 인사말은 화면 연출용 정형 문구입니다." onClick={() => useStore.getState().set({ bubbles: !bubbles })}>💬 말풍선</button>
+      <button className={stroll ? 'on' : ''} title="대표가 자리에만 앉아 있지 않고 사무실을 돌아다니며 직원들과 인사·잡담·커피 타임을 가집니다. 화면 연출이며(말풍선에 '잡담' 표시) 업무·AI 호출이 아닙니다. 지시·보고·승인이 생기면 바로 자리로 돌아옵니다." onClick={() => useStore.getState().set({ ceoStroll: !stroll })}>🚶 산책</button>
       <button className={voice ? 'on' : ''} title="브라우저 내장 음성 합성(TTS)으로 회의 발언을 읽습니다" onClick={() => useStore.getState().set({ voice: !voice })}>🔊 음성</button>
       <button onClick={toggleFs}>⛶ 전체화면</button>
     </div>
@@ -161,7 +171,7 @@ function LectureBar() {
 const CAMS: { id: CameraMode; label: string; needsAgent?: boolean }[] = [
   { id: 'overview', label: '전체' }, { id: 'free', label: '자유' }, { id: 'follow', label: '추적', needsAgent: true },
   { id: 'closeup', label: '클로즈업', needsAgent: true }, { id: 'meeting', label: '회의실' }, { id: 'ceo_office', label: '대표실' },
-  { id: 'ceo_fp', label: '대표 시점' }, { id: 'cinematic', label: '시네마틱' },
+  { id: 'ceo_fp', label: '대표 시점' }, { id: 'ceo_follow', label: '대표 추적' }, { id: 'cinematic', label: '시네마틱' },
 ];
 
 function CameraBar() {
@@ -171,7 +181,14 @@ function CameraBar() {
     <div className="camera-bar" role="toolbar" aria-label="카메라">
       <span className="cam-label">카메라</span>
       {CAMS.map((c) => (
-        <button key={c.id} className={mode === c.id ? 'on' : ''} disabled={c.needsAgent && !sel} title={c.needsAgent && !sel ? '먼저 직원을 클릭하세요' : ''} onClick={() => setCamera(c.id, sel)}>{c.label}</button>
+        <button key={c.id} className={mode === c.id ? 'on' : ''}
+          title={c.needsAgent ? (sel ? '선택한 직원을 따라갑니다' : '직원을 고르지 않았으면 지금 가장 바쁜 직원(없으면 총괄)을 따라갑니다 — 다른 직원은 클릭해서 바꾸세요') : c.id === 'ceo_follow' ? '돌아다니는 대표를 따라갑니다' : ''}
+          onClick={() => {
+            if (!c.needsAgent) { setCamera(c.id, sel); return; }
+            const who = sel ?? pickAgentToWatch();
+            if (!sel) useStore.getState().set({ selected: who as never });
+            setCamera(c.id, who);
+          }}>{c.label}</button>
       ))}
     </div>
   );

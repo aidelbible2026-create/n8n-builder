@@ -17,6 +17,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { startMockClaude } from './mock-claude-server';
+import { startMockServices } from './mock-services';
+import { STROLL_CHAT } from '../shared/dialogue';
+import { AGENTS } from '../shared/agents';
+import { AGENT_IDS } from '../shared/types';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const SHOTS = path.join(ROOT, 'docs', 'screenshots');
@@ -44,7 +48,7 @@ async function test(id: string, name: string, fn: () => Promise<unknown>) {
 /** Installed in the page: records what every character really does on every simulation sub-step. */
 const MONITOR = `(() => {
   const w = window.__world, L = window.__layout, ids = ['ATLAS','LUMI','NOAH','CODE','PIXEL','CHECK'];
-  const mk = () => ({ steps: 0, solidSteps: 0, maxStep: Object.fromEntries(ids.map((i) => [i, 0])), rooms: Object.fromEntries(ids.map((i) => [i, {}])), acts: Object.fromEntries(ids.map((i) => [i, {}])), minDesk: Object.fromEntries(ids.map((i) => [i, Object.fromEntries(ids.map((j) => [j, 99]))])), walked: Object.fromEntries(ids.map((i) => [i, 0])), ceoVisit: Object.fromEntries(ids.map((i) => [i, 99])), prev: {} });
+  const mk = () => ({ steps: 0, solidSteps: 0, maxStep: Object.fromEntries([...ids, 'CEO'].map((i) => [i, 0])), rooms: Object.fromEntries(ids.map((i) => [i, {}])), acts: Object.fromEntries(ids.map((i) => [i, {}])), minDesk: Object.fromEntries(ids.map((i) => [i, Object.fromEntries(ids.map((j) => [j, 99]))])), walked: Object.fromEntries([...ids, 'CEO'].map((i) => [i, 0])), ceoVisit: Object.fromEntries(ids.map((i) => [i, 99])), prev: {} });
   let m = mk();
   const roomOf = (x, z) => (L.ROOMS.find((r) => r.id !== 'OPEN' && x >= r.rect.x0 && x <= r.rect.x1 && z >= r.rect.z0 && z <= r.rect.z1) || { id: 'OPEN' }).id;
   if (!w.__monInstalled) {
@@ -64,6 +68,8 @@ const MONITOR = `(() => {
         for (const o of ids) { if (o === id) continue; for (const slot of [0, 1]) { const s = L.deskVisitSpot(o, slot); const d = Math.hypot(x - s.x, z - s.z); if (d < m.minDesk[id][o]) m.minDesk[id][o] = d; } }
         for (const s of L.CEO_VISIT) { const d = Math.hypot(x - s.x, z - s.z); if (d < m.ceoVisit[id]) m.ceoVisit[id] = d; }
       }
+      // the 대표 avatar walks too (대표 산책): same rules — no jumps, no walking through walls or furniture
+      { const c = w.ceo, x = c.pos.x, z = c.pos.z, p = m.prev.CEO; if (p) { const d = Math.hypot(x - p.x, z - p.z); if (d > m.maxStep.CEO) m.maxStep.CEO = d; m.walked.CEO += d; } m.prev.CEO = { x, z }; if (c.phase === 'walking' && w.nav.isSolidWorld(x, z)) m.solidSteps++; }
     };
   }
   window.__mon = { reset() { m = mk(); }, get() { const r = JSON.parse(JSON.stringify(m)); delete r.prev; return r; } };
@@ -131,7 +137,7 @@ async function main() {
       assert.ok(info.canvas, 'no WebGL canvas');
       for (const n of ['ATLAS', 'LUMI', 'NOAH', 'CODE', 'PIXEL', 'CHECK']) assert.ok(info.labels.some((l) => l.includes(n)), `label ${n} missing`);
       assert.ok(info.labels.some((l) => l.includes('양일동')), 'CEO name tag missing');
-      assert.equal(info.tabs, 12, 'top menu must have 12 items');
+      assert.equal(info.tabs, 13, 'top menu must have 13 items (incl. 실무 스튜디오)');
       assert.equal(info.glb, 6, 'all six employees must use the bundled realistic GLB models');
       assert.equal(info.ceo, 'glb', 'the CEO avatar must use its GLB model');
       assert.equal(info.proxy, 0);
@@ -317,7 +323,7 @@ async function main() {
       return { maxStepM: +Math.max(...Object.values(m.maxStep)).toFixed(3) };
     });
 
-    await test('B05', '카메라 8종 전환·탭 12개 열기·직원 선택(인스펙터) 시 오류 없음, 사용 설명서(📖) 열림·그림 표시', async () => {
+    await test('B05', '카메라 9종 전환·탭 13개 열기·직원 선택(인스펙터) 시 오류 없음, 사용 설명서(📖) 열림·그림 표시', async () => {
       const e0 = errors.length;
       await dismissOverlay();
       await ev(`window.__engine.reset()`);
@@ -325,7 +331,7 @@ async function main() {
       await ev(`window.__world.onPick('LUMI')`);
       await page.waitForSelector('.inspector', { timeout: 10000 });
       assert.match(await page.textContent('.inspector') ?? '', /LUMI/);
-      for (const label of ['전체', '자유', '추적', '클로즈업', '회의실', '대표실', '대표 시점', '시네마틱']) { await page.click(`.camera-bar button:has-text("${label}") >> nth=0`); await sleep(700); }
+      for (const label of ['전체', '자유', '추적', '클로즈업', '회의실', '대표실', '대표 시점', '대표 추적', '시네마틱']) { await page.click(`.camera-bar button:has-text("${label}") >> nth=0`); await sleep(700); }
       await shot('08-closeup-inspector');
       await page.click('.camera-bar button:has-text("전체") >> nth=0');
       const tabs = await ev<string[]>(`[...document.querySelectorAll('.tabs .tab')].map((t) => t.textContent.replace(/\\d+$/, ''))`);
@@ -372,7 +378,8 @@ async function main() {
     await test('B08', '미니맵·카메라 추적: 미니맵 점이 실제 캐릭터 위치를 따라가고, 미니맵 클릭으로 6명 선택, 추적 카메라가 걸어가는 직원을 따라간다', async () => {
       await dismissOverlay();
       await page.click('.tabs .tab:has-text("실시간 관제")');
-      await ev(`window.__engine.reset()`);
+      // the 대표 stays at the desk here: this test places people by hand, and a coffee invitation would move them again
+      await ev(`(() => { window.__store.getState().set({ ceoStroll: false }); window.__engine.reset(); })()`);
       // world position → minimap client pixel, computed here independently from the app code
       const PROJ = `(id) => { const c = document.querySelector('.minimap canvas'); const r = c.getBoundingClientRect(); const F = window.__layout.FLOOR; const s = Math.min(r.width / (F.maxX - F.minX), r.height / (F.maxZ - F.minZ)); const ox = (r.width - (F.maxX - F.minX) * s) / 2, oz = (r.height - (F.maxZ - F.minZ) * s) / 2; const p = window.__world.positions()[id]; return { cx: ox + (p.x - F.minX) * s, cz: oz + (p.z - F.minZ) * s, left: r.left, top: r.top, x: p.x, z: p.z, yaw: p.yaw, s }; }`;
       // colours of the 9×9 minimap pixels around a point (the dot is a filled circle of radius ≥ 4 px)
@@ -394,7 +401,8 @@ async function main() {
       const near = (h: H) => { const [r, g, b] = dotColour.split(',').map(Number); return Object.entries(h).reduce((n, [k, v]) => { const [x, y, z] = k.split(',').map(Number); return n + (Math.abs(x - r) + Math.abs(y - g) + Math.abs(z - b) <= 24 ? v : 0); }, 0); };
       const dotBefore = near(s1.h);
       // send her to whichever of two real spots is farther away (she may already be resting in the lounge)
-      await ev(`(() => { const c = window.__world.chars.LUMI, L = window.__layout; const far = [L.LOUNGE_SPOTS[0], L.CEO_VISIT[0]].sort((a, b) => Math.hypot(b.x - c.pos.x, b.z - c.pos.z) - Math.hypot(a.x - c.pos.x, a.z - c.pos.z))[0]; c.command({ spot: far, activity: 'idle', lookAt: null }); window.__world.simulate(40); })()`);
+      // (this command bypasses the director's seat booking, so only a spot nobody else is at or near may be used)
+      await ev(`(() => { const w = window.__world, c = w.chars.LUMI, L = window.__layout; const others = [...Object.values(w.chars).filter((o) => o !== c), w.ceo]; const empty = (s) => others.every((o) => Math.hypot(o.pos.x - s.x, o.pos.z - s.z) > 2); const far = [L.LOUNGE_SPOTS[0], L.LOUNGE_SPOTS[4], L.CEO_VISIT[0], L.SERVER_SPOTS[0]].filter(empty).sort((a, b) => Math.hypot(b.x - c.pos.x, b.z - c.pos.z) - Math.hypot(a.x - c.pos.x, a.z - c.pos.z))[0]; c.command({ spot: far, activity: 'idle', lookAt: null }); w.simulate(40); })()`);
       await settle();
       const s2 = await ev<{ q: P; h: H }>(SNAP('LUMI'));
       const p2 = s2.q;
@@ -425,6 +433,7 @@ async function main() {
       assert.ok(jump.walked > 3 && jump.gap > 2.5, `CHECK should have walked away from the camera target (walked ${jump.walked.toFixed(1)} m, gap ${jump.gap.toFixed(1)} m)`);
       const d1 = await waitNear('after walking');
       await page.click('.camera-bar button:has-text("전체") >> nth=0');
+      await ev(`window.__store.getState().set({ ceoStroll: true })`);
       return { lumiMovedM: +movedM.toFixed(1), dotPixelsOf81: { atOldPositionBefore: dotBefore, atOldPositionAfter: dotOldAfter, atNewPositionAfter: dotNewAfter }, clickSelects: 6, follow: { targetGapBeforeM: +d0.toFixed(2), checkWalkedM: +jump.walked.toFixed(1), gapRightAfterWalkM: +jump.gap.toFixed(1), gapAfterCameraCaughtUpM: +d1.toFixed(2) } };
     });
 
@@ -620,6 +629,270 @@ async function main() {
         proc2.kill('SIGTERM');
         fs.rmSync(tmp2, { recursive: true, force: true });
       }
+    });
+
+    await test('B12', '실무 스튜디오(브라우저, 모의 서비스): 탭·연결 표시 → 영상: 1차 승인 창(승인 전 호출 0) → 2차 승인 창(견적 표시, 생성 전) → 승인 뒤 생성 1회·완료 → 음원: Suno 링크 창(복사 버튼) → 링크 제출 → 완료', async () => {
+      const svc = await startMockServices();
+      const tmp4 = fs.mkdtempSync(path.join(os.tmpdir(), 'ado-browser-studio-'));
+      const port4 = port + 302;
+      const log4: string[] = [];
+      const proc4 = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { cwd: ROOT, env: { ...process.env, NODE_ENV: 'production', PORT: String(port4), DATA_DIR: tmp4, PACING_MS_SCALE: '0.3', STUDIO_VIDEO_POLL_SEC: '2', ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: 'mock-not-a-real-key-000', HUB_URL: svc.hubUrl, HUB_SECRET: svc.secret, N8N_BASE_URL: svc.n8nUrl, N8N_API_KEY: svc.apiKey }, stdio: ['ignore', 'pipe', 'pipe'] });
+      proc4.stdout!.on('data', (d) => log4.push(String(d))); proc4.stderr!.on('data', (d) => log4.push(String(d)));
+      const base4 = `http://127.0.0.1:${port4}`;
+      for (let i = 0; i < 100; i++) { try { if ((await fetch(`${base4}/api/health`)).ok) break; } catch { /* */ } await sleep(150); if (i === 99) throw new Error('studio server did not start\n' + log4.join('')); }
+      const ctx4 = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+      const p4 = await ctx4.newPage();
+      const e4: string[] = [];
+      p4.on('pageerror', (e: Error) => e4.push(e.message));
+      const shot4 = (name: string) => p4.screenshot({ path: path.join(SHOTS, `${name}.jpg`), type: 'jpeg', quality: 84 });
+      const closeStory = () => p4.evaluate(`window.__store.getState().set({ overlay: null })`);
+      const pendingKind = (kind: string, timeout: number) => p4.waitForFunction(`(() => { const S = window.__store.getState(); const a = S.approvals.find((x) => x.status === 'pending' && S.run && x.run_id === S.run.id); return !!a && a.kind === '${kind}' && !!document.querySelector('.modal.modal-studio'); })()`, null, { timeout });
+      const runStatus = (status: string, timeout: number) => p4.waitForFunction(`window.__store.getState().run?.status === '${status}'`, null, { timeout });
+      const paid = () => svc.calls.filter((c) => c.svc === 'hub' && c.action !== 'ping').length;
+      // (5 s after a finished run the closing screen comes up over everything — wait for it, then close it)
+      const openStudio = async () => {
+        if (await p4.evaluate(`window.__store.getState().run?.status === 'completed'`)) await p4.waitForSelector('.story', { timeout: 20000 }).catch(() => {});
+        await closeStory();
+        await p4.click('.tabs .tab:has-text("실무 스튜디오")');
+        await p4.waitForSelector('.studio .scenario', { timeout: 30000 });
+      };
+      try {
+        await p4.goto(`${base4}/`, { waitUntil: 'domcontentloaded' });
+        await p4.waitForFunction('window.__world && window.__store && window.__store.getState().serverOnline', null, { timeout: 90000 });
+        await p4.waitForFunction(`Object.values(window.__world.chars).every((c) => c.rigKind === 'glb') && window.__world.ceoRigKind === 'glb'`, null, { timeout: 240000 }).catch(() => {});
+
+        // 1) the tab: four jobs, honest connection chips (this server talks to mocks — the screen must say so)
+        await openStudio();
+        assert.equal(await p4.locator('.studio .scenario').count(), 4);
+        await p4.waitForFunction(`document.querySelectorAll('.studio .chips .chip.ok').length >= 2`, null, { timeout: 30000 });
+        const chips = await p4.textContent('.studio .chips') ?? '';
+        assert.match(chips, /모의 서버\(실제 AI 아님\)/, 'a mock endpoint must be labelled as mock');
+        assert.match(chips, /연결 허브\([^)]*\) · 설정됨/); assert.match(chips, /n8n API · 설정됨/);
+        await p4.fill('.studio-form input', 'AI 특강 모집 홍보 쇼츠 (가상 예시)');
+        await p4.fill('.studio-form textarea', '다음 달 열리는 "AI 활용과 디지털 실무혁신" 공개 특강을 알리는 5초 세로 영상. 밝은 강의실, 노트북으로 실습하는 분위기. 실제 인물·학교 로고는 넣지 않음. (가상의 교육용 예시)');
+        await shot4('16-studio-tab');
+
+        // 2) video — pressing the button only asks: nothing is called before the first approval
+        const claude0 = mock.requests.length, paid0 = paid();
+        await p4.click('button:has-text("승인 요청 보내기")');
+        await pendingKind('studio_start', 60000);
+        await sleep(1500);
+        assert.equal(mock.requests.length, claude0, 'no AI call before the first approval');
+        assert.equal(paid(), paid0, 'no hub call before the first approval');
+        assert.match(await p4.textContent('.modal-studio .modal-kind') ?? '', /1차 승인/);
+        await shot4('17-studio-approval-start');
+        await p4.click('button:has-text("승인 — 작업 시작")');
+
+        // 3) second approval: the quote is on screen and no video has been requested yet
+        await pendingKind('studio_action', 600000);
+        await sleep(1200);
+        assert.equal(svc.hub('higgsfield_generate').length, 0, 'no generation before the second approval');
+        assert.equal(svc.hub('higgsfield_quote').length, 1);
+        const detail2 = await p4.textContent('.modal-studio .modal-body') ?? '';
+        assert.match(detail2, /35\s*크레딧/, 'the quoted credits must be shown');
+        assert.equal(await p4.locator('.modal-studio button:has-text("수정 요청")').count(), 1);
+        await shot4('18-studio-approval-video');
+        await p4.click('button:has-text("승인 — 실행")');
+        await runStatus('completed', 600000);
+        assert.equal(svc.hub('higgsfield_generate').length, 1, 'exactly one generation');
+        const links = await p4.evaluate(`(() => { const e = [...window.__store.getState().events].reverse().find((x) => x.event_type === 'TASK_COMPLETED'); return (e?.data?.links ?? []).map((l) => l.url); })()`) as string[];
+        assert.ok(links.some((u) => /mock-video/.test(u)), `the finished video link must be reported: ${JSON.stringify(links)}`);
+
+        // 4) music — the 대표 makes the song by hand; the window gives copy buttons and takes the link
+        await openStudio();
+        await p4.click('.studio .scenario:has-text("음원 제작")');
+        await p4.fill('.studio-form input', '');
+        await p4.fill('.studio-form textarea', '한 학기 동안 AI와 함께 성장한 학생들을 응원하는 종강 응원가 (가상의 교육용 예시)');
+        await p4.click('button:has-text("승인 요청 보내기")');
+        await pendingKind('studio_start', 60000);
+        await p4.click('button:has-text("승인 — 작업 시작")');
+        await pendingKind('studio_input', 600000);
+        await p4.waitForSelector('.modal-studio .copy-row button', { timeout: 30000 });
+        const copyButtons = await p4.locator('.modal-studio .copy-row button').count();
+        assert.ok(copyButtons >= 3, `copy buttons for title/style/lyrics, got ${copyButtons}`);
+        const before = svc.hub('notion_page').length;
+        await sleep(800);
+        await shot4('19-studio-suno');
+        await p4.fill('.modal-studio .modal-foot textarea', 'https://suno.com/song/demo-0000');
+        await p4.click('button:has-text("링크 제출")');
+        await runStatus('completed', 600000);
+        assert.equal(svc.hub('notion_page').length, before + 1, 'recorded only after the link was given');
+        assert.equal(svc.hub('gmail_draft').length, 0, 'no mail draft unless asked');
+        assert.deepEqual(e4, [], 'page errors in the studio');
+        return { jobs: 4, quoteCredits: 35, generateCalls: svc.hub('higgsfield_generate').length, copyButtons, note: '모의 Claude·모의 연결 허브 대상 — 실제 서비스 아님' };
+      } finally {
+        await ctx4.close().catch(() => {});
+        proc4.kill('SIGTERM');
+        await svc.close();
+        fs.rmSync(tmp4, { recursive: true, force: true });
+      }
+    });
+
+
+    await test('B13', '대표 지시 창·대표 산책·카메라(브라우저): 추적/클로즈업 항상 켜짐·대표 추적 → 대표가 걸어 다니며 잡담(정형 문구·"잡담" 표시·이벤트 0건·벽 통과/순간이동 0) → 커피 타임 → 일하는 직원은 방해 안 함 → 업무가 생기면 자리로 복귀·승인 대기 중 자리 지킴 → 산책 끄기 → 지시 창: 확인 전 실행 0 → LIVE(모의) 시작 → 실시간 추가 지시 → DEMO 표시', async () => {
+      await page.goto(base, { waitUntil: 'load' });
+      await page.waitForFunction('!!window.__world && !!window.__director && !!window.__layout && !!window.__store', null, { timeout: 60000 });
+      await page.waitForFunction(`Object.values(window.__world.chars).every((c) => c.rigKind === 'glb') && window.__world.ceoRigKind === 'glb'`, null, { timeout: 240000 }).catch(() => {});
+      await ev(`(() => { window.__store.getState().set({ overlay: null }); window.__engine.checkHealth = async () => {}; })()`);
+      await ev(MONITOR);
+      pageErrors = [];
+      /** fast-forward the office (no rendering) until a condition holds; returns whether it did */
+      // `freeze` pauses the office in the same breath, so that the real-time loop cannot move things on before the next check
+      const simUntil = (cond: string, maxSeconds: number, freeze = false) => ev<boolean>(`(() => { const w = window.__world, d = window.__director; const ok = () => (${cond}); for (let t = 0; t < ${maxSeconds} && !ok(); t += 0.4) w.simulate(0.4); const r = ok(); if (r && ${freeze}) window.__store.getState().set({ paused: true }); return r; })()`);
+      const stroll = () => ev<{ state: string; kind: string | null; guest: string | null; duty: boolean; pos: [number, number]; phase: string; act: string }>('window.__director.debugStroll()');
+      // (the picture is taken with the 대표 추적 camera settled — and it must not be looking at the back of a wall)
+      const frozenShot = async (name: string) => {
+        const cam = await ev<{ mode: string; blocked: boolean }>(`(() => { const w = window.__world; window.__store.getState().set({ paused: true }); w.snapCamera(); return { mode: w.cameraMode, blocked: w.cameraBlocked() }; })()`);
+        assert.deepEqual(cam, { mode: 'ceo_follow', blocked: false }, `the 대표 추적 camera must have a clear view (${name})`);
+        await sleep(7000); await shot(name);
+      };
+      const seatDist = () => ev<number>(`Math.hypot(window.__world.ceo.pos.x - window.__layout.CEO_SEAT.x, window.__world.ceo.pos.z - window.__layout.CEO_SEAT.z)`);
+      const names = AGENT_IDS.map((id) => AGENTS[id].name);
+      const phrases = (kinds: (keyof typeof STROLL_CHAT)[]) => new Set(kinds.flatMap((k) => STROLL_CHAT[k].flatMap(([a, b]) => [...names.map((n) => a.replace('{name}', n)), b])).filter(Boolean));
+      const allPhrases = phrases(Object.keys(STROLL_CHAT) as (keyof typeof STROLL_CHAT)[]);
+      type Said = { speaker: string; to: string | null; text: string; kind: string };
+      const said = () => ev<Said[]>('window.__world.bubbleLog');
+
+      // 1) cameras: 추적 / 클로즈업 work with nobody selected; 대표 추적 follows the 대표
+      const disabled = await ev<string[]>(`[...document.querySelectorAll('.camera-bar button')].filter((b) => b.disabled).map((b) => b.textContent)`);
+      assert.deepEqual(disabled, [], 'no camera button may be switched off');
+      assert.equal(await ev('window.__store.getState().selected'), null);
+      const camState = () => ev<{ sel: string | null; mode: string; world: string; follow: string | null }>(`(() => { const S = window.__store.getState(), w = window.__world; return { sel: S.selected, mode: S.cameraMode, world: w.cameraMode, follow: w.follow }; })()`);
+      await page.click('.camera-bar button:text-is("클로즈업")');
+      let cs = await camState();
+      assert.deepEqual([cs.mode, cs.world, cs.sel, cs.follow], ['closeup', 'closeup', 'ATLAS', 'ATLAS'], '클로즈업 with nobody selected picks the 총괄');
+      await page.click('.camera-bar button:text-is("추적")');
+      cs = await camState();
+      assert.deepEqual([cs.mode, cs.world, cs.follow], ['follow', 'follow', 'ATLAS']);
+      await page.click('.right-panel .back');
+      await page.click('.camera-bar button:text-is("대표 추적")');
+      cs = await camState();
+      assert.deepEqual([cs.mode, cs.world], ['ceo_follow', 'ceo_follow']);
+
+      // 2) nothing to do → the 대표 gets up, walks to an employee and they chat (fixed phrases marked "잡담")
+      await ev('window.__world.bubbleLog.length = 0; window.__mon.reset()');
+      assert.ok(await simUntil(`(() => { const s = d.debugStroll(); return s.state === 'at' && !!s.guest && w.bubbleState().filter((b) => b.kind === 'chat').length >= 2; })()`, 300, true), 'the 대표 never walked over to chat with anyone');
+      const s1 = await stroll();
+      assert.ok(await seatDist() > 3, 'the 대표 should be away from the desk');
+      const marks = await ev<{ cls: boolean; label: string }[]>(`[...document.querySelectorAll('.speech-bubble.show')].map((b) => ({ cls: b.classList.contains('chat'), label: b.querySelector('.sb-to').textContent }))`);
+      assert.ok(marks.length >= 2 && marks.every((m) => m.cls && m.label.includes('잡담')), `small talk must be marked as 잡담 on screen: ${JSON.stringify(marks)}`);
+      await frozenShot('21-ceo-stroll');
+      // coffee break: the 대표 invites an employee who has no task; they walk to the lounge and chat there
+      const guest = await ev<string>(`(() => { window.__store.getState().set({ paused: false }); const d = window.__director; const id = ['LUMI', 'NOAH', 'CODE', 'PIXEL', 'CHECK', 'ATLAS'].find((a) => d.atOwnDesk(a) && d.isFree(a) && a !== d.debugStroll().guest); d.endCeoChat(); d.ceoVisitDesk(id, 'coffee'); return id; })()`);
+      assert.ok(guest, 'nobody was free for a coffee');
+      assert.ok(await simUntil(`(() => { const s = d.debugStroll(); return s.state === 'at' && s.kind === 'lounge' && s.guest === '${guest}' && w.bubbleState().filter((b) => b.kind === 'chat').length >= 2; })()`, 200, true), `the coffee break with ${guest} did not happen: ${JSON.stringify(await stroll())}`);
+      const coffee = await ev<{ room: boolean; gap: number }>(`(() => { const w = window.__world, c = w.chars['${guest}'], r = window.__layout.ROOMS.find((x) => x.id === 'LOUNGE').rect; return { room: c.pos.x >= r.x0 && c.pos.x <= r.x1 && c.pos.z >= r.z0 && c.pos.z <= r.z1 && w.ceo.pos.x <= r.x1 && w.ceo.pos.z >= r.z0, gap: Math.hypot(c.pos.x - w.ceo.pos.x, c.pos.z - w.ceo.pos.z) }; })()`);
+      assert.ok(coffee.room && coffee.gap < 2.2, `both should be together in the lounge: ${JSON.stringify(coffee)}`);
+      await frozenShot('22-ceo-coffee');
+      // an employee who is working is not disturbed: one word of thanks, they keep working
+      // (set up, walk over and read the result in one go — the real-time loop must not get a turn in between)
+      const busy = await ev<{ id: string; reached: boolean; log: Said[]; act: string; seated: boolean; guest: string | null }>(`(() => {
+        const w = window.__world, d = window.__director, S = window.__store.getState();
+        S.set({ paused: false }); d.endCeoChat(); w.bubbleLog.length = 0;
+        const id = ['NOAH', 'CHECK', 'CODE', 'LUMI'].find((a) => d.atOwnDesk(a) && a !== '${guest}');
+        window.__busy = id;
+        S.set({ agents: { ...S.agents, [id]: { ...S.agents[id], status: 'working' } } });
+        w.chars[id].setActivity('typing');
+        d.ceoVisitDesk(id, 'idle');
+        const ok = () => w.bubbleLog.length >= 1 && d.debugStroll().state === 'at';
+        for (let t = 0; t < 120 && !ok(); t += 0.4) w.simulate(0.4);
+        const reached = ok();
+        w.simulate(2);
+        const c = w.chars[id];
+        const out = { id, reached, log: w.bubbleLog.slice(), act: c.activityNow, seated: c.isSeated, guest: d.debugStroll().guest };
+        const S2 = window.__store.getState();
+        S2.set({ agents: { ...S2.agents, [id]: { ...S2.agents[id], status: 'idle' } } });
+        c.setActivity('idle');
+        return out;
+      })()`);
+      assert.ok(busy.reached, 'the 대표 did not reach the working employee');
+      assert.ok(busy.log.length === 1 && busy.log[0].speaker === 'CEO' && busy.log[0].to === busy.id && phrases(['working']).has(busy.log[0].text), `a working employee only gets a word of thanks: ${JSON.stringify(busy.log)}`);
+      assert.ok(busy.act === 'typing' && busy.seated && busy.guest === null, `the working employee must keep working: ${JSON.stringify(busy)}`);
+      // everything said so far is a fixed phrase; the walk created no work at all
+      const all = await said();
+      const m1 = await mon();
+      commonMotionChecks(m1);
+      assert.ok(m1.walked.CEO > 25, `the 대표 should have walked around (walked ${m1.walked.CEO.toFixed(1)} m)`);
+      assert.equal(await ev<number>('window.__store.getState().events.length'), 0, 'the walk must not create any work event');
+      assert.equal(await ev('window.__store.getState().run'), null);
+
+      // 3) work calls the 대표 back: an instruction is given → walks (no jump) back to the desk
+      assert.ok(await simUntil(`(() => { const s = d.debugStroll(); return s.state === 'at' || s.state === 'walking'; })() && Math.hypot(w.ceo.pos.x - 11, w.ceo.pos.z + 7.55) > 6`, 300, true), 'the 대표 should be out on a walk before the instruction');
+      await ev('window.__mon.reset(); window.__world.bubbleLog.length = 0');
+      // (start + first event + reading the state in one go, so the real-time loop cannot slip in between)
+      const called = await ev<{ got: boolean; before: string; far: number; state: string }>(`(() => { const e = window.__engine, d = window.__director, w = window.__world, S = () => window.__store.getState(); const before = d.debugStroll().state; const far = Math.hypot(w.ceo.pos.x - 11, w.ceo.pos.z + 7.55); e.setSpeed(1); e.startDemo('A'); const got = () => S().events.some((x) => x.event_type === 'TASK_RECEIVED'); for (let i = 0; i < 6 && !got(); i++) e.step(); return { got: got(), before, far, state: d.debugStroll().state }; })()`);
+      assert.ok(called.got, 'the DEMO should have given its instruction');
+      assert.ok(called.before !== 'seat' && called.far > 3, `the 대표 should still be out when the instruction arrives: ${JSON.stringify(called)}`);
+      assert.equal(called.state, 'seat', `TASK_RECEIVED must end the walk at once: ${JSON.stringify(called)}`);
+      assert.ok(await simUntil(`w.ceo.isSeated && Math.hypot(w.ceo.pos.x - 11, w.ceo.pos.z + 7.55) < 0.1`, 60), `the 대표 did not get back to the desk: ${JSON.stringify(await stroll())}`);
+      // a report waits for approval → the 대표 stays at the desk the whole time
+      await ev(`(() => { const e = window.__engine, S = () => window.__store.getState(); for (let i = 0; i < 400 && !S().approvals.some((a) => a.status === 'pending'); i++) e.step(); })()`);
+      assert.ok(await ev<boolean>(`window.__store.getState().approvals.some((a) => a.status === 'pending')`), 'the DEMO should reach its approval request');
+      await ev('window.__world.simulate(45)');
+      const waiting = await ev<{ away: number; duty: boolean; seat: number }>(`(() => { const w = window.__world; let away = 0; w.simulate(90, 0.04, () => { if (!w.ceo.isSeated) away++; }); return { away, duty: window.__director.debugStroll().duty, seat: Math.hypot(w.ceo.pos.x - 11, w.ceo.pos.z + 7.55) }; })()`);
+      assert.deepEqual([waiting.away, waiting.duty, waiting.seat < 0.1], [0, true, true], `the 대표 must stay at the desk while an approval is waiting: ${JSON.stringify(waiting)}`);
+      const m2 = await mon();
+      commonMotionChecks(m2);
+      const workSaid = (await said()).filter((b) => b.kind === 'work');
+      assert.ok(workSaid.some((b) => b.speaker === 'CEO' && b.to === 'ATLAS'), 'the real instruction bubble (대표 → 총괄) must still be shown');
+      assert.ok((await said()).filter((b) => b.kind === 'chat').every((b) => allPhrases.has(b.text)) && all.every((b) => b.kind === 'chat' && allPhrases.has(b.text)), 'small talk must come from the fixed list only');
+      await ev(`(() => { window.__engine.reset(); window.__world.bubbleLog.length = 0; })()`);
+
+      // 4) switch: 산책 off → the 대표 goes back and stays seated
+      await simUntil(`d.debugStroll().state === 'at' || d.debugStroll().state === 'walking'`, 200);
+      await page.click('.lecture-bar button:has-text("산책")');
+      assert.equal(await ev('window.__store.getState().ceoStroll'), false);
+      assert.ok(await simUntil(`w.ceo.isSeated && Math.hypot(w.ceo.pos.x - 11, w.ceo.pos.z + 7.55) < 0.1`, 80), 'with 산책 off the 대표 must return to the desk');
+      await ev('window.__mon.reset(); window.__world.simulate(150)');
+      const off = await mon();
+      assert.ok(off.walked.CEO < 0.05, `with 산책 off the 대표 must not walk (walked ${off.walked.CEO.toFixed(2)} m)`);
+      await page.click('.lecture-bar button:has-text("산책")');
+      assert.equal(await ev('window.__store.getState().ceoStroll'), true);
+
+      // 5) 대표 지시 창: nothing runs before the confirmation → LIVE (mock endpoint) starts → a directive reaches the staff in real time
+      await page.click('.camera-bar button:text-is("전체")');
+      const dock = async () => ev<{ chip: string; confirm: boolean; button: string; selectDisabled: boolean }>(`(() => { const d = document.querySelector('.cmd-dock'); return { chip: d.querySelector('.cmd-chip').textContent, confirm: d.classList.contains('confirm'), button: (d.querySelector('button[type=submit]') || d.querySelector('button')).textContent, selectDisabled: !!d.querySelector('select')?.disabled }; })()`);
+      assert.equal((await dock()).chip, '모의 서버', 'the test server talks to a mock endpoint and the window must say so');
+      const n0 = mock.requests.length;
+      const ask = '다음 주 특강 안내문과 홍보 문구를 만들어 줘';
+      await page.fill('.cmd-dock input', ask);
+      await page.press('.cmd-dock input', 'Enter');
+      await page.waitForSelector('.cmd-dock.confirm', { timeout: 15000 });
+      await sleep(1500);
+      assert.equal(await ev('window.__store.getState().run'), null, 'no run before the 대표 confirms');
+      assert.equal(mock.requests.length, n0, 'no API call before the 대표 confirms');
+      await page.click('.cmd-dock.confirm button:has-text("취소")');
+      assert.equal(await ev<string>(`document.querySelector('.cmd-dock input').value`), ask, 'cancel keeps the text and starts nothing');
+      assert.equal(mock.requests.length, n0);
+      await page.press('.cmd-dock input', 'Enter');
+      await page.click('.cmd-dock.confirm button:has-text("시작")');
+      await page.waitForFunction(`window.__store.getState().run?.mode === 'live'`, null, { timeout: 30000 });
+      await waitEvent('PLAN_CREATED', 120000);
+      assert.ok(mock.requests.length > n0, 'the confirmed instruction really called the (mock) API');
+      assert.ok(mock.requests.some((q) => q.user.includes(ask)), 'the typed instruction reached the model');
+      assert.equal((await dock()).button, '지시 보내기');
+      await page.selectOption('.cmd-dock select', 'LUMI');
+      const more = '표는 세 줄로 짧게 정리해 주세요';
+      await page.fill('.cmd-dock input', more);
+      await page.press('.cmd-dock input', 'Enter');
+      await page.waitForFunction(`window.__store.getState().events.some((e) => e.event_type === 'CEO_DIRECTIVE' && (e.target_agents || []).includes('LUMI') && String(e.current_action).includes('세 줄로'))`, null, { timeout: 30000 });
+      await page.waitForFunction(`[...document.querySelectorAll('.event-log .log-row')].some((r) => r.textContent.includes('세 줄로'))`, null, { timeout: 30000 });
+      await sleep(2500);
+      await shot('20-command-dock');
+      await ev('window.__engine.stop()');
+      await page.waitForFunction(`['failed', 'completed'].includes(window.__store.getState().run?.status)`, null, { timeout: 90000 }).catch(() => {});
+      // without LIVE (no key / member) the window says DEMO and only starts the labelled example
+      await ev(`(() => { window.__engine.reset(); window.__store.getState().set({ liveAvailable: false }); })()`);
+      const d2 = await dock();
+      assert.deepEqual([d2.chip, d2.selectDisabled], ['DEMO 예시', true]);
+      assert.match(d2.button, /DEMO/);
+      await page.fill('.cmd-dock input', '신입생 환영 행사 계획을 세워 줘');
+      await page.press('.cmd-dock input', 'Enter');
+      await page.waitForFunction(`window.__store.getState().run?.mode === 'demo'`, null, { timeout: 15000 });
+      assert.match(await ev<string>(`document.querySelector('.mode-strip').textContent`), /DEMO/, 'a DEMO run must be labelled DEMO on screen');
+      await ev(`(() => { window.__engine.reset(); window.__store.getState().set({ liveAvailable: true }); })()`);
+      assert.deepEqual(pageErrors, [], 'page errors');
+      return { strollFirstStop: s1.kind, coffeeWith: guest, ceoWalkedM: +m1.walked.CEO.toFixed(1), maxStepM: +Math.max(m1.maxStep.CEO, m2.maxStep.CEO).toFixed(3), chatLines: all.length, note: 'LIVE는 모의 Claude 서버 대상 — 실제 AI 아님' };
     });
 
     await test('B07', '성능 측정(참고): 이 환경의 FPS — GPU 없는 소프트웨어 렌더링', async () => {

@@ -115,6 +115,10 @@ h4 { font-size: 14px; color: var(--muted); text-transform: none; }
 .speech-bubble::after { content: ''; position: absolute; bottom: -7px; left: 50%; margin-left: -7px; border: 7px solid transparent; border-bottom: 0; border-top-color: #fff; }
 /* a bubble that was moved away from its speaker (to stay clear of another bubble or the screen edge) has no tail */
 .speech-bubble.shifted::after { display: none; }
+/* small talk on the 대표's walk: a fixed phrase, not work — visibly different from a work bubble */
+.speech-bubble.chat { background: #fffbeb; border-top-style: dashed; border-top-color: #eab308; font-style: italic; }
+.speech-bubble.chat::after { border-top-color: #fffbeb; }
+.speech-bubble.chat .sb-to { color: #a16207; font-style: normal; }
 .sb-to { font-size: 11.5px; font-weight: 800; color: #475569; letter-spacing: 0.01em; margin-bottom: 1px; }
 .talk-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; overflow: hidden; }
 .talk-links line { stroke-width: 3; stroke-dasharray: 2 9; stroke-linecap: round; opacity: 0.9; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.6)); }
@@ -138,7 +142,7 @@ h4 { font-size: 14px; color: var(--muted); text-transform: none; }
 .sdail-step.now { opacity: 1; background: #0369a1; outline: 2px solid #7dd3fc; }
 
 .lecture-bar { position: absolute; top: 10px; right: 10px; display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 680px); z-index: 3; }
-.lecture-bar button, .lecture-bar .speed { background: rgba(7, 13, 25, 0.86); font-size: 13.5px; padding: 5px 9px; white-space: nowrap; }
+.lecture-bar button, .lecture-bar .speed { background: rgba(7, 13, 25, 0.86); font-size: 13.5px; padding: 5px 7px; white-space: nowrap; }
 .lecture-bar button.primary { background: #0369a1; }
 .lecture-bar .speed { display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--line); border-radius: 8px; }
 .lecture-bar .speed select { padding: 0 2px; }
@@ -203,6 +207,19 @@ h4 { font-size: 14px; color: var(--muted); text-transform: none; }
 .log-row .etext { flex: 1; }
 .log-row .tok { color: #86efac; font-size: 12px; white-space: nowrap; }
 .log-row.is-err { background: rgba(127, 29, 29, 0.35); }
+/* 대표 지시 창: the line under the live log where the 대표 types what the staff should do */
+.cmd-dock { display: flex; gap: 6px; align-items: center; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); min-width: 0; }
+.cmd-dock input { flex: 1; min-width: 0; font-size: 14px; padding: 7px 10px; }
+.cmd-dock input:focus { outline: 2px solid #38bdf8; outline-offset: -1px; }
+.cmd-dock select { max-width: 190px; font-size: 13px; padding: 6px 6px; }
+.cmd-dock button { white-space: nowrap; padding: 6px 12px; }
+.cmd-chip { font-size: 11.5px; font-weight: 800; padding: 3px 8px; border-radius: 999px; white-space: nowrap; border: 1px solid transparent; }
+.cmd-chip.live { background: #14532d; color: #bbf7d0; border-color: #22c55e; }
+.cmd-chip.demo { background: #78350f; color: #fde68a; border-color: #f59e0b; }
+.cmd-chip.mock { background: #581c87; color: #e9d5ff; border-color: #a855f7; }
+.cmd-dock.confirm { background: rgba(20, 83, 45, 0.35); border: 1px solid #22c55e; border-radius: 10px; padding: 6px 8px; }
+.cmd-confirm-text { flex: 1; min-width: 0; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1300px) { .cmd-dock select { max-width: 120px; } }
 .mtag { font-size: 10.5px; font-weight: 900; border-radius: 4px; padding: 0 4px; color: #111; }
 .m-live { background: var(--live); color: #fff; } .m-demo { background: var(--demo); } .m-replay { background: var(--replay); }
 .seg { display: inline-flex; gap: 2px; }

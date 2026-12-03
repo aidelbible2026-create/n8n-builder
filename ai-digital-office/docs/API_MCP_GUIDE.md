@@ -197,6 +197,8 @@ curl -s -X POST http://localhost:8787/api/runs -H 'content-type: application/jso
 
 허브를 켜는 순서는 `docs/DEPLOY_ONLINE.md` 7.2절. 암호는 n8n 자격증명 화면과 호스팅 환경변수 화면에만 넣습니다.
 
+> 실제로 확인한 범위(2026-12-03, 게시된 허브를 직접 호출): 암호 없음·틀린 암호 → 403, `ping`, `higgsfield_quote`(견적·잔액), 크레딧 상한보다 비싼 생성 요청 차단, `higgsfield_status`. 모두 크레딧 0. **`higgsfield_generate`(실제 영상 생성)·`openai_chat`·`notion_page`·`sheets_append`·`gmail_draft` 는 아직 실제로 호출하지 않았습니다(NOT TESTED)** — 실제 기록이 남거나 비용이 들기 때문에 대표 승인 뒤에만 시험합니다.
+
 ### n8n 워크플로 구축의 오류 점검 순서
 
 1. **정적 점검(토큰 0)** — 연결이 끊긴 노드, 중복 이름, 트리거 유무, 위험 노드(명령 실행·SSH·파일 읽기/쓰기 등은 저장 거부), JSON 안에 적힌 비밀값.

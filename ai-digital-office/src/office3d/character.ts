@@ -143,6 +143,12 @@ export class Character {
     this.actTarget = a;
     if (this.cmd) this.cmd.activity = a;
   }
+  /** Turn on the spot to face a direction (only while standing still; walking and sitting are not interrupted). */
+  turnTo(yaw: number) {
+    if (this.phase !== 'standing' || !this.cmd) return;
+    this.cmd = { ...this.cmd, spot: { ...this.cmd.spot, face: yaw }, onArrive: undefined };
+    this.phase = 'turning';
+  }
   nod() { this.nodT = 0; }
   talk(seconds: number) { this.talkUntil = this.anim.t + seconds; }
   get isTalking() { return this.anim.t < this.talkUntil; }

@@ -7,6 +7,7 @@ import { DESKS, FLOOR, FURNITURE, ROOMS, WALLS } from '../office3d/layout';
 import { STATUS_COLOR } from '../office3d/world';
 import { EVENT_LABEL_KO, fmtKrw, fmtNum, fmtTime, fmtUsd } from '../ui';
 import { getWorld, selectAgent } from './OfficeView';
+import { CommandDock } from './CommandDock';
 
 export function BottomBar() {
   return (
@@ -68,6 +69,15 @@ function MiniMap() {
         g.fillStyle = '#f8fafc'; g.font = `700 ${Math.max(9, s * 0.55)}px sans-serif`; g.textAlign = 'center';
         g.fillText(AGENTS[id].name, x, z - Math.max(6, s * 0.55));
       }
+      // the 대표 (the user's avatar) — gold square, not an AI employee
+      {
+        const p = w.ceoPosition();
+        const x = X(p.x), z = Z(p.z), r = Math.max(3.5, s * 0.32);
+        g.fillStyle = '#eab308'; g.fillRect(x - r, z - r, r * 2, r * 2);
+        g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(x - r, z - r, r * 2, r * 2);
+        g.fillStyle = '#fde68a'; g.font = `700 ${Math.max(9, s * 0.55)}px sans-serif`; g.textAlign = 'center';
+        g.fillText('대표', x, z - Math.max(6, s * 0.55));
+      }
       // camera position marker
       const cam = w.camera.position;
       g.fillStyle = '#facc15'; g.beginPath(); g.arc(X(Math.max(FLOOR.minX, Math.min(FLOOR.maxX, cam.x))), Z(Math.max(FLOOR.minZ, Math.min(FLOOR.maxZ, cam.z))), 3, 0, Math.PI * 2); g.fill();
@@ -105,13 +115,13 @@ function EventLog() {
   useEffect(() => { box.current?.scrollTo({ top: box.current.scrollHeight }); }, [list.length]);
   return (
     <div className="event-log panel">
-      <div className="panel-title">실시간 업무 로그
+      <div className="panel-title">대표 지시 창 · 실시간 업무 로그
         <span className="seg">
           {(['all', 'work', 'tool', 'msg'] as const).map((f) => <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>{{ all: '전체', work: '업무', tool: '도구', msg: '대화' }[f]}</button>)}
         </span>
       </div>
       <div className="log-box" ref={box} role="log" aria-live="polite">
-        {list.length === 0 && <div className="note">이벤트가 아직 없습니다. 실제 업무 이벤트가 발생할 때만 기록됩니다.</div>}
+        {list.length === 0 && <div className="note">아래 칸에 시킬 일을 적어 보내면, 직원들이 하는 일이 여기에 실시간으로 올라옵니다. (실제 업무 이벤트가 발생할 때만 기록됩니다)</div>}
         {list.map((e) => (
           <div key={e.event_id} className={`log-row ${e.event_type === 'TASK_FAILED' ? 'is-err' : ''}`}>
             <time>{fmtTime(e.timestamp)}</time>
@@ -123,6 +133,7 @@ function EventLog() {
           </div>
         ))}
       </div>
+      <CommandDock />
     </div>
   );
 }

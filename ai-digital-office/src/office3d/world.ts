@@ -12,7 +12,7 @@ import { AGENTS, CEO_PROFILE, withAgentNames } from '../../shared/agents';
 import { buildOffice, refreshNameplates, type OfficeBuild } from './office';
 import { NavGrid } from './nav';
 import { Character } from './character';
-import { CEO_SEAT, deskSeat } from './layout';
+import { CEO_SEAT, WALLS, WALL_H, deskSeat } from './layout';
 import type { CameraMode } from '../state/store';
 import type { AgentLive } from '../state/store';
 
@@ -29,6 +29,10 @@ export const STATUS_COLOR: Record<string, string> = {
 
 interface Shot { pos: THREE.Vector3; target: THREE.Vector3 }
 
+const UP = new THREE.Vector3(0, 1, 0);
+/** camera placements tried in turn for a tracking shot: [degrees round the person, distance factor] */
+const SHOT_TRIES: [number, number][] = [[0, 1], [70, 1], [-70, 1], [140, 1], [-140, 1], [180, 1], [0, 0.6], [70, 0.6], [-70, 0.6], [180, 0.6], [0, 0.35]];
+
 export class World {
   renderer: THREE.WebGLRenderer;
   labelRenderer: CSS2DRenderer;
@@ -40,7 +44,10 @@ export class World {
   office: OfficeBuild;
   nav = new NavGrid();
   chars = {} as Record<AgentId, Character>;
-  /** the human CEO (the user) at the CEO desk — not an AI agent, never walks on its own */
+  /**
+   * The human CEO (the user) — not an AI agent. Sits at the CEO desk whenever work needs them (instruction,
+   * report, approval); otherwise the director may walk them around the office ("대표 산책", display only).
+   */
   ceo!: Character;
   ceoRigKind: 'proxy' | 'glb' = 'proxy';
   labels = {} as Record<Talker, Label>;
@@ -50,7 +57,7 @@ export class World {
   holdBubbles = false;
   private links: TalkLink[] = [];
   /** every bubble that was shown, newest last (tests and debugging) */
-  bubbleLog: { speaker: Talker; to: Talker | null; text: string }[] = [];
+  bubbleLog: { speaker: Talker; to: Talker | null; text: string; kind: 'work' | 'chat' }[] = [];
   private linkLayer!: SVGSVGElement;
   private clock = new THREE.Clock();
   private raf = 0;
@@ -100,6 +107,7 @@ export class World {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 0, 0);
     this.controls.enableDamping = true;
+    this.controls.addEventListener('start', () => { this.userOrbit = true; }); // the viewer chose their own angle → stop re-framing
     this.controls.dampingFactor = 0.08;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.minDistance = 1.2;
@@ -215,19 +223,22 @@ export class World {
    * Show a speech bubble over someone's head. With `to`, the bubble names the listener and a dotted line
    * joins the two for as long as the bubble is up. Display only: nothing here creates work.
    */
-  say(id: Talker, text: string, seconds = 7, to: Talker | null = null) {
+  say(id: Talker, text: string, seconds = 7, to: Talker | null = null, kind: 'work' | 'chat' = 'work') {
     const L = this.labels[id];
     if (!L) return;
     text = withAgentNames(text);
     this.charOf(id).talk(Math.min(seconds, 2 + text.length * 0.06));
     if (!this.bubblesOn) return;
-    this.bubbleLog.push({ speaker: id, to, text });
+    this.bubbleLog.push({ speaker: id, to, text, kind });
     if (this.bubbleLog.length > 400) this.bubbleLog.splice(0, 100);
     L.text.textContent = text.length > 140 ? text.slice(0, 140) + '…' : text;
     // the bubble says who is talking to whom, so it still reads when name tags overlap in the wide view
     const me = id === 'CEO' ? '대표' : AGENTS[id].name;
-    L.to.textContent = to ? `${me} → ${to === 'CEO' ? '대표님' : `${AGENTS[to].name}님`}께` : me;
+    L.to.textContent = (to ? `${me} → ${to === 'CEO' ? '대표님' : `${AGENTS[to].name}님`}께` : me) + (kind === 'chat' ? ' · 잡담' : '');
     L.bubble.dataset.to = to ?? '';
+    // small talk on the 대표's walk is a fixed phrase, not work: it looks different from a work bubble
+    L.bubble.classList.toggle('chat', kind === 'chat');
+    L.bubble.title = kind === 'chat' ? '대표 산책 중의 인사말 — 화면 연출용 정형 문구입니다 (업무·AI 출력 아님)' : '';
     L.bubble.classList.remove('show');
     void L.bubble.offsetWidth; // restart the pop-in animation when one line follows another
     L.bubble.classList.add('show');
@@ -258,7 +269,7 @@ export class World {
   /** which bubbles are on screen right now (tests and debugging) */
   bubbleState() {
     return (Object.keys(this.labels) as Talker[]).filter((id) => this.labels[id].left > 0)
-      .map((id) => ({ speaker: id, to: this.labels[id].bubble.dataset.to || null, text: this.labels[id].text.textContent ?? '' }));
+      .map((id) => ({ speaker: id, to: this.labels[id].bubble.dataset.to || null, text: this.labels[id].text.textContent ?? '', kind: this.labels[id].bubble.classList.contains('chat') ? 'chat' : 'work' }));
   }
 
   private projected = new THREE.Vector3();
@@ -348,6 +359,7 @@ export class World {
     this.controls.minDistance = mode === 'ceo_fp' ? 0.5 : 1.2;
     this.controls.maxDistance = mode === 'ceo_fp' ? 0.5 : 48;
     this.controls.rotateSpeed = mode === 'ceo_fp' ? -0.35 : 0.8;
+    this.userOrbit = false; this.blockedT = 0; this.shotTry = 0;
     const shot = this.shotFor(mode, agent);
     if (shot) this.flyTo(shot);
   }
@@ -360,17 +372,24 @@ export class World {
       case 'meeting': return { pos: v(-6.6, 2.6, -2.6), target: v(-10.6, 0.9, -5.8) };
       case 'ceo_office': return { pos: v(7.0, 2.6, -2.6), target: v(10.8, 0.9, -6.0) };
       case 'ceo_fp': return { pos: v(CEO_SEAT.x, 1.2, CEO_SEAT.z + 0.05), target: v(CEO_SEAT.x, 1.15, CEO_SEAT.z + 0.55) };
+      case 'ceo_follow': return this.charShot(this.ceo, false);
       case 'follow':
       case 'closeup': {
         if (!agent) return null;
-        return this.agentShot(agent, mode === 'closeup');
+        return this.charShot(this.chars[agent], mode === 'closeup');
       }
       case 'cinematic': return { pos: v(-9, 6, 10), target: v(0, 0.8, -3) };
     }
   }
 
-  private agentShot(agent: AgentId, close: boolean): Shot {
-    const c = this.chars[agent];
+  /** who the camera is tracking right now (추적 / 클로즈업 → the chosen employee, 대표 추적 → the 대표) */
+  private tracked(): Character | null {
+    if (this.cameraMode === 'ceo_follow') return this.ceo;
+    if ((this.cameraMode === 'follow' || this.cameraMode === 'closeup') && this.follow) return this.chars[this.follow];
+    return null;
+  }
+
+  private charShot(c: Character, close: boolean): Shot {
     const head = c.headWorldPosition(new THREE.Vector3());
     const fwd = new THREE.Vector3(Math.sin(c.yaw), 0, Math.cos(c.yaw));
     if (close) {
@@ -378,8 +397,46 @@ export class World {
       const right = new THREE.Vector3(Math.cos(c.yaw), 0, -Math.sin(c.yaw));
       return { pos: head.clone().add(right.multiplyScalar(1.05)).add(fwd.clone().multiplyScalar(0.6)).add(new THREE.Vector3(0, 0.12, 0)), target: head.clone().add(new THREE.Vector3(0, -0.15, 0)) };
     }
-    return { pos: head.clone().add(fwd.clone().multiplyScalar(-3.2)).add(new THREE.Vector3(1.2, 1.8, 0)), target: head.clone().add(new THREE.Vector3(0, -0.4, 0)) };
+    // 대표 추적: a wider shot aimed above the head, so the person they talk to and both speech bubbles fit in the picture
+    const boss = c === this.ceo;
+    const target = head.clone().add(new THREE.Vector3(0, boss ? 0.35 : -0.4, 0));
+    const off = fwd.clone().multiplyScalar(boss ? -4.6 : -3.2).add(new THREE.Vector3(boss ? 1.6 : 1.2, 0, 0));
+    const up = boss ? 2.5 : 1.8;
+    // from behind if possible; next to a wall the camera swings round (or comes closer) so it never looks at the back of a wall
+    const at = (i: number) => { const [deg, k] = SHOT_TRIES[i]; return head.clone().add(off.clone().applyAxisAngle(UP, (deg * Math.PI) / 180).multiplyScalar(k)).add(new THREE.Vector3(0, up, 0)); };
+    const order = [this.shotTry, ...SHOT_TRIES.map((_, i) => i).filter((i) => i !== this.shotTry)];
+    for (const i of order) { const pos = at(i); if (!this.sightBlocked(pos, target)) { this.shotTry = i; return { pos, target }; } }
+    return { pos: at(0), target };
   }
+
+  /** Is there a wall between the camera and what it looks at? (glass partitions do not count; a camera high enough sees over a wall) */
+  private sightBlocked(cam: THREE.Vector3, tgt: THREE.Vector3) {
+    const dx = tgt.x - cam.x, dz = tgt.z - cam.z;
+    for (const wall of WALLS) {
+      if (wall.kind === 'glass') continue;
+      const ex = wall.b[0] - wall.a[0], ez = wall.b[1] - wall.a[1];
+      const den = dx * ez - dz * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((wall.a[0] - cam.x) * ez - (wall.a[1] - cam.z) * ex) / den; // along the line of sight
+      const u = ((wall.a[0] - cam.x) * dz - (wall.a[1] - cam.z) * dx) / den; // along the wall
+      if (t <= 0 || t >= 1 || u < 0 || u > 1) continue;
+      if (cam.y + (tgt.y - cam.y) * t < WALL_H + 0.25) return true;
+    }
+    return false;
+  }
+  /** for tests: is the tracking camera looking at the back of a wall right now? */
+  cameraBlocked() { return this.sightBlocked(this.camera.position, this.controls.target); }
+  /** finish the camera move at once (screenshots on slow machines) */
+  snapCamera() {
+    const who = this.tracked();
+    if (who) this.shotTry = 0;
+    const to = who ? this.charShot(who, this.cameraMode === 'closeup') : this.camTween?.to;
+    if (!to) return;
+    this.camera.position.copy(to.pos); this.controls.target.copy(to.target); this.camTween = null; this.blockedT = 0;
+  }
+  private shotTry = 0;
+  private blockedT = 0;
+  private userOrbit = false;
 
   flyTo(to: Shot, dur = 1.4) {
     this.camTween = { from: { pos: this.camera.position.clone(), target: this.controls.target.clone() }, to, t: 0, dur };
@@ -392,7 +449,7 @@ export class World {
     this.cinematicFocus = agent;
     if (kind === 'meeting') this.flyTo(this.shotFor('meeting', null)!, 1.8);
     else if (kind === 'ceo') this.flyTo(this.shotFor('ceo_office', null)!, 1.8);
-    else this.flyTo(this.agentShot(agent, false), 1.8);
+    else this.flyTo(this.charShot(this.chars[agent], false), 1.8);
   }
 
   // ───────────────────────── picking
@@ -414,6 +471,12 @@ export class World {
     const out = {} as Record<AgentId, { x: number; z: number; yaw: number; moving: boolean }>;
     for (const id of AGENT_IDS) { const c = this.chars[id]; out[id] = { x: c.pos.x, z: c.pos.z, yaw: c.yaw, moving: c.isMoving }; }
     return out;
+  }
+
+  /** where the 대표 avatar is (minimap, tests) */
+  ceoPosition() {
+    const c = this.ceo;
+    return { x: c.pos.x, z: c.pos.z, yaw: c.yaw, moving: c.isMoving, seated: c.isSeated };
   }
 
   get fps() { return this.fpsAcc.fps; }
@@ -460,18 +523,22 @@ export class World {
       const tw = this.camTween;
       tw.t += dt / tw.dur;
       const k = tw.t >= 1 ? 1 : 1 - Math.pow(1 - tw.t, 3);
-      if ((this.cameraMode === 'follow' || this.cameraMode === 'closeup') && this.follow) tw.to = this.agentShot(this.follow, this.cameraMode === 'closeup');
+      const who = this.tracked();
+      if (who) tw.to = this.charShot(who, this.cameraMode === 'closeup');
       this.camera.position.lerpVectors(tw.from.pos, tw.to.pos, k);
       this.controls.target.lerpVectors(tw.from.target, tw.to.target, k);
       if (tw.t >= 1) this.camTween = null;
-    } else if ((this.cameraMode === 'follow' || this.cameraMode === 'closeup') && this.follow) {
-      // keep the orbit offset chosen by the user, but track the agent
-      const c = this.chars[this.follow];
+    } else if (this.tracked()) {
+      // keep the orbit offset chosen by the user, but track the person
+      const c = this.tracked()!;
       const head = c.headWorldPosition(new THREE.Vector3());
-      const tgt = head.add(new THREE.Vector3(0, this.cameraMode === 'closeup' ? -0.08 : -0.4, 0));
+      const tgt = head.add(new THREE.Vector3(0, c === this.ceo ? 0.35 : this.cameraMode === 'closeup' ? -0.08 : -0.4, 0));
       const delta = tgt.clone().sub(this.controls.target);
       this.controls.target.add(delta.multiplyScalar(Math.min(1, dt * 6)));
       this.camera.position.add(delta);
+      // the person walked next to a wall and the camera ended up behind it → re-frame (unless the viewer set the angle by hand)
+      this.blockedT = !this.userOrbit && this.cameraMode !== 'closeup' && this.sightBlocked(this.camera.position, this.controls.target) ? this.blockedT + dt : 0;
+      if (this.blockedT > 0.7) { this.blockedT = 0; this.shotTry = 0; this.flyTo(this.charShot(c, false), 1.3); }
     } else if (this.cameraMode === 'cinematic') {
       this.cinematicT += dt;
       if (this.cinematicFocus && this.cinematicT < 12) {

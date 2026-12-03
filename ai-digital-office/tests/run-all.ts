@@ -345,6 +345,19 @@ async function main() {
       A.setAgentName('NOAH', '박지훈');
       assert.ok(D.dialogueFor(old)[0].text.startsWith('박지훈님, '));
     } finally { A.applyAgentNames({}); }
+    // 대표 산책 small talk: fixed phrases only, always marked as chat, 대표 ↔ one employee, nothing taken from events
+    for (const kind of Object.keys(D.STROLL_CHAT) as (keyof typeof D.STROLL_CHAT)[]) {
+      for (let i = -1; i < D.STROLL_CHAT[kind].length + 2; i++) {
+        const ls = D.strollLines(kind, 'LUMI', i);
+        const [ask, answer] = D.STROLL_CHAT[kind][((i % D.STROLL_CHAT[kind].length) + D.STROLL_CHAT[kind].length) % D.STROLL_CHAT[kind].length];
+        assert.equal(ls.length, answer ? 2 : 1, 'a working employee is not made to answer');
+        assert.ok(ls.every((l) => l.chat === true), 'small talk must be marked chat');
+        assert.deepEqual([ls[0].speaker, ls[0].to, ls[0].text], ['CEO', 'LUMI', ask.replace('{name}', A.AGENTS.LUMI.name)]);
+        if (answer) { assert.deepEqual([ls[1].speaker, ls[1].to, ls[1].text], ['LUMI', 'CEO', answer]); assert.ok(ls[1].at >= ls[0].at + ls[0].seconds, 'lines must not overlap'); }
+      }
+    }
+    assert.ok(D.STROLL_CHAT.working.every(([, answer]) => answer === ''), 'someone who is working only gets a word of thanks');
+    for (const e of [{ event_type: 'TASK_RECEIVED', agent_id: 'ATLAS', current_action: '대표 지시 수신: x' }, { event_type: 'APPROVAL_REQUIRED', agent_id: 'ATLAS', current_action: '', data: { title: 't' } }] as unknown as OfficeEvent[]) assert.ok(D.dialogueFor(e).every((l) => !l.chat), 'work lines are never marked chat');
   });
 
 
