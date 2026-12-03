@@ -14,12 +14,12 @@
 | 캐릭터 | 몸·옷·머리 모양 원본 | 얼굴 피부 텍스처 원본 |
 |---|---|---|
 | 대표 양일동 | Business_Male_02 | Male_Adult_09 |
-| ATLAS | Business_Male_01 | Business_Male_02 |
-| NOAH | Business_Male_06 | Business_Male_02 + Male_Adult_09 (50:50) |
-| CODE | Male_Adult_10 | 자체 |
-| LUMI | Female_Adult_05 | Female_Adult_03 |
-| PIXEL | Female_Adult_11 | 자체 |
-| CHECK | Business_Female_04 | Female_Adult_11 + Female_Adult_03 (50:50) |
+| ATLAS (총괄이사, 여) | Female_Adult_15 | Female_Adult_03 |
+| LUMI (여) | Female_Adult_08 | Female_Adult_11 |
+| PIXEL (여) | Female_Adult_05 | Female_Adult_11 + Female_Adult_03 (50:50) |
+| NOAH (남) | Business_Male_06 | Business_Male_02 + Male_Adult_09 (50:50) |
+| CODE (남) | Male_Adult_06 | Male_Adult_10 + Male_Adult_09 (50:50) |
+| CHECK (남) | Business_Male_01 | Business_Male_02 |
 
 적용한 보정(텍스처만 수정, 메시·뼈대는 원본 그대로): 눈동자 짙은 갈색, 머리색 어둡게, 얼굴 피부 텍스처 혼합, 피부 잔주름 완화, 2048→1024~2048 px 축소·JPEG/PNG 변환.
 

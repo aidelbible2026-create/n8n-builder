@@ -12,7 +12,7 @@ export const CONCEPTS: Record<string, Concept> = {
     title: 'AI 챗봇 vs AI 에이전트',
     body: '챗봇은 질문에 한 번 답하고 끝납니다. 에이전트는 목표를 받아 스스로 계획을 세우고, 도구를 사용하고, 결과를 확인하며 여러 단계를 실행합니다.',
   },
-  goal: { key: 'goal', title: '목표 설정', body: '좋은 결과는 좋은 목표에서 시작합니다. 총괄실장 ATLAS가 대표의 지시를 "무엇을, 누구를 위해, 어떤 결과물로"로 다시 정의합니다.' },
+  goal: { key: 'goal', title: '목표 설정', body: '좋은 결과는 좋은 목표에서 시작합니다. 총괄이사 ATLAS가 대표의 지시를 "무엇을, 누구를 위해, 어떤 결과물로"로 다시 정의합니다.' },
   structuring: { key: 'structuring', title: '문제 구조화', body: '막연한 요청을 해결 가능한 작은 문제들로 나눕니다. 이것이 Task Decomposition(업무 분해)입니다.' },
   planning: { key: 'planning', title: '계획 수립', body: '어떤 순서로, 누가, 무엇을 할지 정합니다. 선행 결과가 필요한 업무는 순차로, 독립적인 업무는 병렬로 배치합니다.' },
   roles: { key: 'roles', title: '역할 분담', body: '각 AI 직원은 고유한 시스템 프롬프트, 권한, 도구를 가집니다. 필요한 직원만 호출해 비용을 줄입니다.' },

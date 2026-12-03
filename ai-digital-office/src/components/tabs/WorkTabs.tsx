@@ -35,7 +35,7 @@ export function CommandTab() {
 
   return (
     <div className="command">
-      <p className="lead">대표로서 AI 직원들에게 업무를 지시합니다. 지시를 받은 <b>ATLAS 총괄실장</b>이 목표를 정의하고, 업무를 나누고, 필요한 직원에게 배정합니다.</p>
+      <p className="lead">대표로서 AI 직원들에게 업무를 지시합니다. 지시를 받은 <b>ATLAS 총괄이사</b>이 목표를 정의하고, 업무를 나누고, 필요한 직원에게 배정합니다.</p>
       <div className="scenario-grid">
         {SCENARIOS.map((s) => (
           <button key={s.id} className={`scenario ${scenario === s.id ? 'on' : ''}`} onClick={() => setScenario(s.id)}>

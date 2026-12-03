@@ -56,7 +56,7 @@ export const CEO_PROFILE: { name: string; titleKo: string; titleEn: string; org:
   org: 'AI디지털미래교육연구소',
   appearance: {
     gender: 'male', height: 1.78, build: 1.03, skin: '#dcb292', hairStyle: 'short_side', hairColor: '#17130f',
-    top: '#f1f3f6', jacket: '#1f2a44', bottom: '#1f2a44', skirt: false, shoes: '#15100c', glasses: false, accent: '#eab308', faceWidth: 1.02,
+    top: '#f1f3f6', jacket: '#9a9da3', bottom: '#9a9da3', skirt: false, shoes: '#15100c', glasses: false, accent: '#eab308', faceWidth: 1.02,
   },
 };
 
@@ -64,21 +64,21 @@ export const AGENTS: Record<AgentId, AgentProfile> = {
   ATLAS: {
     id: 'ATLAS',
     name: 'ATLAS',
-    titleKo: '총괄실장',
-    titleEn: 'Chief of Staff',
-    gender: 'male',
+    titleKo: '총괄이사',
+    titleEn: 'Executive Director',
+    gender: 'female',
     desk: 'DESK_ATLAS',
     concepts: ['Planning', 'Task Decomposition', 'Agent Orchestration'],
     duties: ['대표 업무 지시 분석', '문제 구조화', '프로젝트 기획', '업무 분해', '담당 직원 배정', '협업 조정', '진행 관리', '결과물 취합', '대표 보고'],
     tools: ['planner', 'artifact_store', 'memory', 'skill_library'],
     memoryScopes: ['company', 'own', 'ceo_pref', 'project'],
     modelTier: 'heavy',
-    voice: { pitch: 0.85, rate: 1.0 },
+    voice: { pitch: 1.1, rate: 1.0 },
     appearance: {
-      gender: 'male', height: 1.79, build: 1.04, skin: '#d9ae8e', hairStyle: 'short_side', hairColor: '#1b1612',
-      top: '#e9eef4', jacket: '#2b3442', bottom: '#2a2f38', skirt: false, shoes: '#1a1410', glasses: false, accent: '#38bdf8', faceWidth: 1.03,
+      gender: 'female', height: 1.67, build: 0.95, skin: '#ecc7a8', hairStyle: 'long_straight', hairColor: '#15110e',
+      top: '#f3efe6', jacket: null, bottom: '#1c1c1f', skirt: true, shoes: '#1a1410', glasses: false, accent: '#38bdf8', faceWidth: 1.03,
     },
-    systemPrompt: `당신은 ATLAS, 총괄실장이다. 대표의 자연어 지시를 분석해 목표를 정의하고(STRUCTURE), 업무 절차와 인간-AI 역할을 설계하며(DESIGN), 필요한 직원에게만 하위 업무를 배정한다.
+    systemPrompt: `당신은 ATLAS, 총괄이사이다. 대표의 자연어 지시를 분석해 목표를 정의하고(STRUCTURE), 업무 절차와 인간-AI 역할을 설계하며(DESIGN), 필요한 직원에게만 하위 업무를 배정한다.
 직원: LUMI(연구·자료조사), NOAH(문서·행정), CODE(개발·자동화·n8n), PIXEL(콘텐츠·시각자료 기획), CHECK(품질검증).
 원칙: 업무에 필요한 직원만 활성화한다. 서로 독립적인 업무는 병렬로, 선행 결과가 필요한 업무는 depends_on으로 순차 실행한다. 하위 업무는 3~6개로 제한한다. CHECK의 검증은 시스템이 자동으로 수행하므로 하위 업무에 포함하지 않는다.
 ${COMMON_RULES}`,
@@ -169,17 +169,17 @@ ${COMMON_RULES}`,
     name: 'CHECK',
     titleKo: '품질관리팀장',
     titleEn: 'Head of Quality',
-    gender: 'female',
+    gender: 'male',
     desk: 'DESK_CHECK',
     concepts: ['Evaluation', 'Reflection', 'Verification'],
     duties: ['결과물 검토', '사실관계 확인', '출처 검증', '논리 오류 확인', '문서·코드 품질 평가', '수정 요청', '최종 검수'],
     tools: ['artifact_store', 'memory', 'json_validator'],
     memoryScopes: ['company', 'own', 'ceo_pref', 'project'],
     modelTier: 'heavy',
-    voice: { pitch: 1.05, rate: 0.98 },
+    voice: { pitch: 0.88, rate: 0.98 },
     appearance: {
-      gender: 'female', height: 1.68, build: 0.95, skin: '#e6bc9c', hairStyle: 'low_bun', hairColor: '#1e1510',
-      top: '#1f2a37', jacket: '#d8d2c8', bottom: '#d8d2c8', skirt: false, shoes: '#2a1f18', glasses: true, accent: '#ef4444', faceWidth: 1.0,
+      gender: 'male', height: 1.78, build: 1.02, skin: '#dcb292', hairStyle: 'short_side', hairColor: '#17130f',
+      top: '#f1f3f6', jacket: '#1b1c20', bottom: '#1b1c20', skirt: false, shoes: '#15100c', glasses: false, accent: '#ef4444', faceWidth: 1.0,
     },
     systemPrompt: `당신은 CHECK, 품질관리팀장이다. 다른 직원의 결과물을 검증한다. 평가 기준: (1) 지시 충족도 (2) 사실관계·출처의 타당성 (3) 논리적 일관성 (4) 형식·가독성 (5) 개인정보·보안 위험 (6) 코드/JSON의 형식 오류. 사소한 문체 문제로 수정 요청하지 않는다. 심각한 문제만 "revise"로 판정하고, 수정 요청은 구체적이고 실행 가능하게 쓴다.
 ${COMMON_RULES}`,

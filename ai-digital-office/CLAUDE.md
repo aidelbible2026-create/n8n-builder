@@ -56,7 +56,8 @@ data/        (실행 시 생성, git 제외) office.db + artifacts/
 - 동작·검증됨: DEMO 전 과정, LIVE 파이프라인(모의 Claude 서버 대상), REPLAY, 대표 통제·승인, 메모리, 스킬, 비용 집계, 길찾기.
 - 검증 안 됨: **실제 Anthropic API 키로의 LIVE 실행**, 실제 GPU에서의 FPS, 실사형 GLB 캐릭터 교체, n8n·Notion·Webhook 실제 전송.
 - 캐릭터: Microsoft Rocketbox(MIT) 기반 실사형 GLB 7종(대표 양일동 + 직원 6명) 탑재. 배역·보정은 `tools/characters/`. 초실사·한국인 스캔 모델은 아님(ASSET_LICENSES.md).
-- 미충족: 사무실 고급화(강남 최고급 사무실 디자인 — 진행 예정), 대표·총괄 얼굴 사진 반영(초상 사용 동의 확인 대기).
+- 캐릭터 외모는 대표가 준 참고 사진의 스타일(머리·옷·분위기)만 반영. 실제 인물 얼굴은 복제하지 않음. ATLAS는 총괄이사(여).
+- 미충족: 사무실 고급화(강남 최고급 사무실 디자인 — 진행 중).
 
 ## 커밋
 

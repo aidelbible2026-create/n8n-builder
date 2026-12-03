@@ -8,19 +8,19 @@
 
 | 직원 | 직책 | 성별 | AI 개념 | 모델 등급 | 사용 가능 도구 | 메모리 범위 |
 |---|---|---|---|---|---|---|
-| **ATLAS** | 총괄실장 Chief of Staff | 남 | Planning · Task Decomposition · Agent Orchestration | 고성능 | 계획 수립, 결과물 저장, 메모리, 스킬 라이브러리 | 회사·본인·대표 선호·프로젝트 |
+| **ATLAS** | 총괄이사 Executive Director | 여 | Planning · Task Decomposition · Agent Orchestration | 고성능 | 계획 수립, 결과물 저장, 메모리, 스킬 라이브러리 | 회사·본인·대표 선호·프로젝트 |
 | **LUMI** | 연구팀장 Head of Research | 여 | Research · Retrieval · Knowledge Grounding | 표준 | **웹 검색**, 결과물 저장, 메모리 | 회사·본인·대표 선호·프로젝트 |
 | **NOAH** | 행정팀장 Head of Administration | 남 | Tool Use · Document Automation · Task Management | 표준 | 결과물 저장, 메모리, 일정 초안, 이메일 초안 | 회사·본인·대표 선호·프로젝트 |
 | **CODE** | 기술팀장 Head of Engineering | 남 | Execution · Workflow Automation · Tool Integration | 표준 | **JSON 검증기**, 결과물 저장, 메모리, n8n(승인 필요) | 회사·본인·프로젝트 |
 | **PIXEL** | 콘텐츠팀장 Head of Content | 여 | Multimodal AI · Creative Generation · Content Production | 표준 | 결과물 저장, 메모리, 이미지 프롬프트 작성 | 회사·본인·대표 선호·프로젝트 |
-| **CHECK** | 품질관리팀장 Head of Quality | 여 | Evaluation · Reflection · Verification | 고성능 | 결과물 저장, 메모리, JSON 검증기 | 회사·본인·대표 선호·프로젝트 |
+| **CHECK** | 품질관리팀장 Head of Quality | 남 | Evaluation · Reflection · Verification | 고성능 | 결과물 저장, 메모리, JSON 검증기 | 회사·본인·대표 선호·프로젝트 |
 
 - 모델 등급: 고성능 = `MODEL_HEAVY`(기본 `claude-opus-5-5`), 표준 = `MODEL_STANDARD`(기본 `claude-sonnet-5-5`). `.env`에서 변경.
 - "이메일 초안", "일정 초안", "이미지 프롬프트"는 **문서를 작성하는 것**이며 실제 발송·등록·이미지 생성을 하지 않습니다.
 
 ## 2. 직원별 역할
 
-### ATLAS — 총괄실장
+### ATLAS — 총괄이사
 - 하는 일: 대표 지시 분석 → 목표 정의·문제 구조화 → 하위 업무 분해(최대 6개) → 담당자 배정 → 회의 필요 여부 결정 → 결과 통합 → 대표 보고
 - 실제 호출: ① 계획 수립(구조화 출력 JSON) ② 회의 합의 사항 정리 ③ 최종 보고서 통합 ④ 대표 반려 시 재작성
 - 산출물: 업무 계획서, 회의록, 최종 보고서

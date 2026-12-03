@@ -49,12 +49,12 @@ LIVE를 켜려면 `.env.example`을 `.env`로 복사해 `ANTHROPIC_API_KEY`를 �
 
 | | 직책 | 역할 | AI 개념 |
 |---|---|---|---|
-| **ATLAS** (남) | 총괄실장 | 목표 정의, 업무 분해·배정, 통합, 대표 보고 | Planning · Orchestration |
+| **ATLAS** (여) | 총괄이사 | 목표 정의, 업무 분해·배정, 통합, 대표 보고 | Planning · Orchestration |
 | **LUMI** (여) | 연구팀장 | 자료 조사(웹 검색), 출처 정리 | Research · Grounding |
 | **NOAH** (남) | 행정팀장 | 기획서·공문·회의록·이메일 초안 | Document Automation |
 | **CODE** (남) | 기술팀장 | 자동화·n8n 워크플로 설계 | Execution · Workflow |
 | **PIXEL** (여) | 콘텐츠팀장 | 포스터·PPT·쇼츠 기획 | Multimodal · Creative |
-| **CHECK** (여) | 품질관리팀장 | 결과물 검증, 수정 요청 | Evaluation · Reflection |
+| **CHECK** (남) | 품질관리팀장 | 결과물 검증, 수정 요청 | Evaluation · Reflection |
 
 업무 흐름: 지시 → 계획 → 배정 → (회의) → 실행(병렬/순차) → 검증 → 수정 → 통합 → **대표 승인** → 보관. 자세히: [AGENTS.md](AGENTS.md)
 

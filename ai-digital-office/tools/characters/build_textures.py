@@ -40,9 +40,19 @@ def brown_eyes(a):
     cy, cx = ys.mean(), xs.mean()
     yy, xx = np.mgrid[0:p.shape[0], 0:p.shape[1]]
     d = np.hypot(yy - cy, xx - cx)
-    # iris radius = where the sclera starts (10th percentile of sclera distances)
-    r = np.percentile(d[sclera], 8)
-    w = np.clip((r * 1.04 - d) / (r * 0.12), 0, 1)[..., None]
+    # the iris is centred on the pupil (the black blob near the sclera centroid), not on the sclera itself
+    pupil = (mx < 0.12) & (d < p.shape[1] * 0.18)
+    if pupil.sum() > 30:
+        py, px = np.nonzero(pupil)
+        d = np.hypot(yy - py.mean(), xx - px.mean())
+    # iris edge = first radius from which the ring is bright (sclera) all the way round
+    step = max(1, p.shape[1] // 116)
+    r = p.shape[1] * 0.1
+    for k in range(step * 4, int(p.shape[1] * 0.25), step):
+        ring = mx[(d >= k) & (d < k + 2 * step)]
+        if np.percentile(ring, 20) > 0.4:
+            r = float(k); break
+    w = np.clip((r * 1.03 - d) / (r * 0.1), 0, 1)[..., None]
     lum = (p @ np.array([0.299, 0.587, 0.114]))[..., None]
     lum = np.clip((lum - 0.03) * 1.15, 0, 1) ** 1.15
     brown = lum * np.array([0.62, 0.36, 0.20]) * 0.95 + np.array([0.015, 0.008, 0.004])
@@ -50,22 +60,75 @@ def brown_eyes(a):
     return True
 
 
-def darken_hair(a, k):
-    """Darken + de-redden hair pixels of a head texture (keeps skin: only dark, hair-coloured texels outside the face oval)."""
-    if k <= 0:
-        return
+def hair_mask(a):
+    """Hair texels of a head texture: outside the face oval and the eye/mouth patches, dark or strand-textured."""
     H, W, _ = a.shape
     yy, xx = np.mgrid[0:H, 0:W]
     face = (((xx - W * 0.5) / (W * 0.19)) ** 2 + ((yy - H * 0.33) / (H * 0.25)) ** 2) < 1
+    # mouth interior (box) + eyeball (disc) live bottom-left in every Rocketbox head map
+    patches = ((xx < W * 0.19) & (yy > H * 0.72)) | ((((xx - W * 0.275) / W) ** 2 + ((yy - H * 0.925) / H) ** 2) < 0.08 ** 2)
     lum = a @ np.array([0.299, 0.587, 0.114])
-    hair = (lum < 0.34) & (yy < H * 0.62) & ~face & (lum > 0.004)
-    m = hair.astype(np.float32)
-    # soften the mask a little
-    im = Image.fromarray((m * 255).astype(np.uint8)).resize((W // 8, H // 8), Image.BILINEAR).resize((W, H), Image.BILINEAR)
-    m = (np.asarray(im, dtype=np.float32) / 255)[..., None] * hair[..., None]
-    g = lum[..., None]
-    target = (a * 0.35 + g * 0.65) * (1 - 0.55 * k) * np.array([1.0, 0.97, 0.96])
-    a[:] = a * (1 - m * k) + target * (m * k) + a * 0  # noqa
+    hf = blur(np.abs(a - blur(a, 2)), 7).max(2)  # strand texture energy
+    # this person's own skin chroma (from the middle of the face) — ears/neck share it, hair does not
+    chroma = a / np.maximum(a.sum(2, keepdims=True), 1e-3)
+    core = (((xx - W * 0.5) / (W * 0.1)) ** 2 + ((yy - H * 0.33) / (H * 0.1)) ** 2 < 1) & (lum > 0.45)
+    ref = np.median(chroma[core], 0)
+    skinlike = (np.abs(chroma - ref).sum(2) < 0.045) & (lum > 0.4)
+    ears = ((np.abs(xx / W - 0.5) - 0.265) / 0.055) ** 2 + ((yy / H - 0.355) / 0.065) ** 2 < 1
+    skinlike |= ears & (np.abs(chroma - ref).sum(2) < 0.075) & (lum > 0.18)
+    hair = ((lum < 0.3) | ((hf > 0.02) & (lum < 0.66))) & ~face & ~patches & ~skinlike & (lum > 0.004)
+    m = blur(np.repeat(hair[..., None].astype(np.float32), 3, 2), 5)[..., :1]
+    return np.clip(m * 1.6 - 0.25, 0, 1) * (~face & ~patches)[..., None]
+
+
+def darken_hair(a, k, tint=None):
+    """Darken (k) and/or tint the hair of a head texture; skin is left alone."""
+    if k <= 0 and tint is None:
+        return
+    m = hair_mask(a)
+    g = (a @ np.array([0.299, 0.587, 0.114]))[..., None]
+    out = a
+    if k > 0:
+        dark = (a * 0.3 + g * 0.7) * (1 - 0.72 * k) * np.array([1.0, 0.97, 0.96])
+        out = a * (1 - k) + dark * k
+    if tint is not None:
+        out = out * np.array(tint, dtype=np.float32)
+    a[:] = a * (1 - m) + out * m
+
+
+def recolour_clothes(a, preset):
+    """Recolour one garment of a body texture, keeping its folds/shading. Colour-selected; skin is untouched."""
+    H, W, _ = a.shape
+    yy, xx = np.mgrid[0:H, 0:W]
+    u, v = xx / W, yy / H
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    lum = (a @ np.array([0.299, 0.587, 0.114]))
+    if preset == 'navy_to_grey_check':  # dark navy suit -> light grey glen-check; the tie strip keeps its navy
+        sel = (b > r * 1.1) & (lum < 0.36) & ~((u > 0.1) & (u < 0.22) & (v > 0.84))
+        base = np.clip(lum * 2.5 + 0.13, 0, 0.92)
+        fine = 1 - 0.1 * (((xx // 6) + (yy // 6)) % 2)
+        pane = 1 - 0.16 * (((xx % 96) < 4) | ((yy % 96) < 4)) - 0.08 * (((xx % 96) > 44) & ((xx % 96) < 52) | ((yy % 96) > 44) & ((yy % 96) < 52))
+        new = (base * fine * pane)[..., None] * np.array([0.97, 0.98, 1.0])
+    elif preset == 'blue_to_ivory':  # blue blouse -> ivory silk
+        sel = (b > r * 1.12) & (b > g * 1.02) & (lum > 0.12)
+        new = np.clip(lum * 1.75 + 0.2, 0, 0.97)[..., None] * np.array([1.0, 0.975, 0.93])
+    elif preset == 'grey_tee_to_white':  # grey printed tee -> plain white top
+        sat = a.max(2) - a.min(2)
+        sel = (sat < 0.07) & (lum > 0.22) & (u > 0.33) & (u < 0.67) & (v < 0.76)
+        flat = blur(a, 22) @ np.array([0.299, 0.587, 0.114])  # hides the chest print, keeps the big folds
+        new = np.clip((flat * 0.75 + lum * 0.25) * 1.25 + 0.3, 0, 0.98)[..., None] * np.array([1.0, 0.995, 0.98])
+    elif preset == 'pink_to_white':  # pink check blazer -> white jacket (hands live in the top corners)
+        hands = ((u < 0.2) | (u > 0.8)) & (v < 0.31)
+        sel = (r > g * 1.03) & (r > b * 1.0) & (lum > 0.3) & ~hands & (v < 0.8)
+        soft = blur(a, 3) @ np.array([0.299, 0.587, 0.114])  # melts the pink check lines, keeps folds
+        new = np.clip(soft * 1.05 + 0.2, 0, 0.98)[..., None] * np.array([1.0, 0.99, 0.975])
+    elif preset == 'red_to_black':  # red top -> black
+        sel = (r > g * 2.0) & (r > b * 2.0) & (lum > 0.05)
+        new = np.clip(lum * 0.42 + 0.015, 0, 1)[..., None] * np.array([1.0, 1.0, 1.06])
+    else:
+        raise SystemExit(f'unknown clothes preset {preset}')
+    m = blur(np.repeat(sel[..., None].astype(np.float32), 3, 2), 1.5)[..., :1]
+    a[:] = a * (1 - m) + new * m
 
 
 def blur(a, r):
@@ -74,10 +137,13 @@ def blur(a, r):
     return np.asarray(im.filter(ImageFilter.GaussianBlur(r)), dtype=np.float32) / 255
 
 
-def face_mask(H, W, rx=0.128, ry=0.142, feather=0.05):
+def face_mask(H, W, rx=0.128, ry_top=0.1, ry_bottom=0.142, feather=0.05):
+    """Brows-to-chin oval in head-texture UV space; the forehead/hairline stay the recipient's."""
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    d = np.sqrt(((xx - W * 0.5) / (W * rx)) ** 2 + ((yy - H * 0.312) / (H * ry)) ** 2)
-    return np.clip((1 - d) / feather, 0, 1) ** 1.0
+    dy = (yy - H * 0.312) / H
+    ry = np.where(dy < 0, ry_top, ry_bottom)
+    d = np.sqrt(((xx - W * 0.5) / (W * rx)) ** 2 + (dy / ry) ** 2)
+    return np.clip((1 - d) / feather, 0, 1)
 
 
 def blend_face(a, donors):
@@ -94,8 +160,11 @@ def blend_face(a, donors):
         gain = a[ok].mean(0) / np.maximum(d[ok].mean(0), 1e-3)
         acc += np.clip(d * gain, 0, 1)
     acc /= len(donors)
-    # never paste donor hair over recipient skin or keep recipient hair inside the face: fade by donor luminance
-    w = (m * np.clip((acc @ np.array([0.299, 0.587, 0.114]) - 0.16) / 0.1, 0, 1) if False else m)[..., None]
+    # above the brows keep only donor *skin* (a donor fringe or parting must not land on the forehead)
+    yy = np.mgrid[0:H, 0:W][0]
+    lum_acc = acc @ np.array([0.299, 0.587, 0.114])
+    m = np.where(yy < H * 0.226, m * np.clip((lum_acc - 0.34) / 0.12, 0, 1), m)
+    w = m[..., None]
     a[:] = a * (1 - w) + acc * w
 
 
@@ -130,6 +199,9 @@ for cid, cfg in CAST.items():
     os.makedirs(out, exist_ok=True)
     # body
     body = np.asarray(Image.open(find(av, 'body_color')).convert('RGB'), dtype=np.float32) / 255
+    body = body.copy()
+    for preset in cfg.get('clothes', []):
+        recolour_clothes(body, preset)
     save_jpg(body, f'{out}/body_color.jpg', 1024)
     Image.open(find(av, 'body_normal')).convert('RGB').resize((1024, 1024), Image.LANCZOS).save(f'{out}/body_normal.jpg', quality=84, optimize=True)
     # head
@@ -147,7 +219,7 @@ for cid, cfg in CAST.items():
         blend_face(head, donors)
     youthful(head, cfg.get('young', 0))
     eyes = brown_eyes(head)
-    darken_hair(head, cfg.get('hairDark', 0))
+    darken_hair(head, cfg.get('hairDark', 0), cfg.get('hairTint'))
     save_jpg(head, f'{out}/head_color.jpg', 2048, 84)
     hn = np.asarray(Image.open(find(av, 'head_normal')).convert('RGB').resize((1024, 1024), Image.LANCZOS), dtype=np.float32) / 255
     kflat = (0.75 if donors else 0.0) * face_mask(1024, 1024, feather=0.2)[..., None] + 0.45 * cfg.get('young', 0)
@@ -161,7 +233,9 @@ for cid, cfg in CAST.items():
         k = cfg.get('hairDark', 0)
         if k > 0:
             g = (rgb @ np.array([0.299, 0.587, 0.114]))[..., None]
-            rgb = rgb * (1 - k) + (rgb * 0.35 + g * 0.65) * (1 - 0.55 * k) * k
+            rgb = rgb * (1 - k) + (rgb * 0.3 + g * 0.7) * (1 - 0.72 * k) * np.array([1.0, 0.97, 0.96]) * k
+        if cfg.get('hairTint'):
+            rgb = rgb * np.array(cfg['hairTint'], dtype=np.float32)
         al = o[..., 3:]
         wsum = blur(np.repeat(al, 3, 2), 6)[..., :1]
         bleed = blur(rgb * al, 6) / np.maximum(wsum, 1e-3)
