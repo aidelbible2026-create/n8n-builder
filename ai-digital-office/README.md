@@ -74,7 +74,7 @@ LIVE를 켜려면 `.env.example`을 `.env`로 복사해 `ANTHROPIC_API_KEY`를 �
 ```bash
 npm test
 ```
-단위 + 통합 테스트(모의 Claude 서버). API 키·비용 불필요, 약 15초.
+단위 + 통합 테스트 23종(모의 Claude 서버). API 키·비용 불필요, 약 15초.
 
 ```bash
 npm run test:browser

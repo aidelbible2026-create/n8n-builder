@@ -299,6 +299,10 @@ async function main() {
     const s2req = mock.requests.find((q) => /\[당신의 업무: S2 /.test(q.user));
     assert.ok(s2req, 'no model call for S2');
     assert.ok(s2req!.user.includes('[선행 업무 결과물 — 다른 직원이 전달]') && /# S1 /.test(s2req!.user.split('[선행 업무 결과물')[1] ?? ''), "S2's prompt must contain S1's actual output");
+    // meeting: a later speaker's prompt contains what the earlier speakers actually said
+    assert.ok(mock.requests.some((q) => /\[지금까지의 발언\]\s*\nATLAS: /.test(q.user)), 'meeting statements must be passed on to the next speaker');
+    // review: CHECK's revision request reaches the employee who has to redo the work
+    assert.ok(mock.requests.some((q) => q.user.includes('[CHECK의 수정 요청]') && q.user.includes('[이전 버전]')), "CHECK's feedback must reach the reworking employee's model call");
     // parallel limit
     let running = 0, peak = 0;
     for (const e of evs) { if (Object.values(WORK).includes(e.event_type) && e.task_status !== 'revision') { running++; peak = Math.max(peak, running); } if (e.event_type === 'SUBTASK_COMPLETED' && !/수정 완료/.test(e.current_action)) running--; }
