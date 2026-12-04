@@ -729,7 +729,7 @@ async function main() {
     });
 
 
-    await test('B13', '대표 지시 창·대표 산책·카메라(브라우저): 추적/클로즈업 항상 켜짐·대표 추적 → 대표가 걸어 다니며 잡담(정형 문구·"잡담" 표시·이벤트 0건·벽 통과/순간이동 0) → 커피 타임 → 일하는 직원은 방해 안 함 → 업무가 생기면 자리로 복귀·승인 대기 중 자리 지킴 → 산책 끄기 → 지시 창: 확인 전 실행 0 → LIVE(모의) 시작 → 실시간 추가 지시 → DEMO 표시', async () => {
+    await test('B13', '대표 지시 창·대표 산책·카메라(브라우저): 추적/클로즈업 항상 켜짐·대표 추적 → 대표가 걸어 다니며 잡담(정형 문구·"잡담" 표시·이벤트 0건·벽 통과/순간이동 0) → 커피 타임 → 일하는 직원은 방해 안 함 → 업무가 생기면 자리로 복귀·승인 대기 중 자리 지킴 → 산책 끄기 → 지시 창: 확인 전 실행 0 → LIVE(모의) 시작 → LIVE 중 속도 2배(서버·화면 반영) → 실시간 추가 지시 → DEMO 표시', async () => {
       await page.goto(base, { waitUntil: 'load' });
       await page.waitForFunction('!!window.__world && !!window.__director && !!window.__layout && !!window.__store', null, { timeout: 60000 });
       await page.waitForFunction(`Object.values(window.__world.chars).every((c) => c.rigKind === 'glb') && window.__world.ceoRigKind === 'glb'`, null, { timeout: 240000 }).catch(() => {});
@@ -871,6 +871,14 @@ async function main() {
       assert.ok(mock.requests.length > n0, 'the confirmed instruction really called the (mock) API');
       assert.ok(mock.requests.some((q) => q.user.includes(ask)), 'the typed instruction reached the model');
       assert.equal((await dock()).button, '지시 보내기');
+      // the speed control works in LIVE too: the office runs at 2× and the server is told (it shortens its presentation pauses)
+      assert.equal(await ev<boolean>(`document.querySelector('.lecture-bar .speed select').disabled`), false, 'the speed control must not be switched off in LIVE');
+      const speedReq = page.waitForResponse((r: { url(): string; request(): { postData(): string | null } }) => /\/api\/runs\/[^/]+\/control$/.test(r.url()) && (r.request().postData() ?? '').includes('"speed"'), { timeout: 30000 });
+      await page.selectOption('.lecture-bar .speed select', '2');
+      const speedRes = await (await speedReq).json() as { ok: boolean; speed: number };
+      assert.deepEqual([speedRes.ok, speedRes.speed, await ev<number>('window.__world.timeScale')], [true, 2, 2], 'LIVE speed 2× must reach the server and the 3D office');
+      await page.selectOption('.lecture-bar .speed select', '1');
+      assert.equal(await ev<number>('window.__world.timeScale'), 1);
       await page.selectOption('.cmd-dock select', 'LUMI');
       const more = '표는 세 줄로 짧게 정리해 주세요';
       await page.fill('.cmd-dock input', more);

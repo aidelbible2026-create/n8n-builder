@@ -160,12 +160,17 @@ export class LiveRun {
     if (this.stopRequested) throw new StopError('대표가 실행을 중단했습니다.');
   }
 
-  protected pace(ms: number) { return new Promise((r) => setTimeout(r, Number(process.env.PACING_MS_SCALE ?? 1) * ms)); }
+  /** 화면 속도(0.5×~4×): the 대표's speed setting. It only shortens the presentation gaps below — the real AI work takes as long as it takes. */
+  speed = 1;
+  setSpeed(v: number) { this.speed = Math.max(0.5, Math.min(4, v)); return this.speed; }
+
+  /** `fixed`: a real waiting time (e.g. polling an outside service) that the speed setting must not shorten. */
+  protected pace(ms: number, fixed = false) { return new Promise((r) => setTimeout(r, (Number(process.env.PACING_MS_SCALE ?? 1) * ms) / (fixed ? 1 : this.speed))); }
   /**
    * Presentation pacing only: make a phase last at least `ms` since `since`, so the 3D employee has time to walk
    * there before the next event. A real (slow) API call already takes longer, so this then adds no delay at all.
    */
-  protected paceSince(since: number, ms: number) { return this.pace(Math.max(0, ms - (Date.now() - since) / Math.max(0.001, Number(process.env.PACING_MS_SCALE ?? 1)))); }
+  protected paceSince(since: number, ms: number) { return this.pace(Math.max(0, ms - ((Date.now() - since) * this.speed) / Math.max(0.001, Number(process.env.PACING_MS_SCALE ?? 1)))); }
 
   protected directivesFor(agent: AgentId) {
     const ds = this.directives.filter((d) => !d.agent || d.agent === agent);

@@ -592,7 +592,7 @@ async function main() {
     await post(app.base, '/api/memory', { scope: 'bogus', content: 'x' }, 400);
   });
 
-  await test('I10', '대표 통제: 일시정지(이벤트 정지)→재개, 추가 지시가 모델 입력에 반영, 담당자 변경, 중단', async () => {
+  await test('I10', '대표 통제: 일시정지(이벤트 정지)→재개, 추가 지시가 모델 입력에 반영, 담당자 변경, 화면 속도(0.5~4배만 허용), 중단', async () => {
     mock.control.latencyMs = 250; mock.control.reviseCount = 0; mock.control.meeting = false;
     const from = stream.events.length;
     const { id } = await post(app.base, '/api/runs', { instruction: '대표 통제 기능 점검용 업무 (테스트 2)', title: '통합 테스트 2' });
@@ -610,6 +610,10 @@ async function main() {
     assert.equal(mine().length, frozen, 'events kept flowing while paused');
     assert.ok(mine().some((e) => e.event_type === 'RUN_PAUSED'));
     await post(app.base, `/api/runs/${id}/control`, { action: 'step' }, 400); // LIVE has no step mode
+    // 화면 속도: accepted between 0.5× and 4× only (it shortens presentation pauses; the API calls are not touched)
+    assert.equal((await post(app.base, `/api/runs/${id}/control`, { action: 'speed', value: 2 }) as { speed: number }).speed, 2);
+    await post(app.base, `/api/runs/${id}/control`, { action: 'speed', value: 9 }, 400);
+    await post(app.base, `/api/runs/${id}/control`, { action: 'speed', value: 'fast' }, 400);
     await post(app.base, `/api/runs/${id}/control`, { action: 'resume' });
     await stream.waitFor((e) => ofRun(id)(e) && e.event_type === 'SUBTASK_COMPLETED' && e.task_id === 'S4', 'S4 done', 40000, from);
     const s4 = mine().find((e) => e.event_type === 'SUBTASK_COMPLETED' && e.task_id === 'S4')!;

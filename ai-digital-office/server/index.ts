@@ -145,11 +145,17 @@ app.post('/api/runs/:id/control', (req, res) => {
   const run = active.get(req.params.id);
   if (!run) return res.status(404).json({ error: '실행 중인 업무를 찾을 수 없습니다.' });
   const { action } = req.body ?? {};
+  if (action === 'speed') {
+    // 화면 속도: shortens only the pauses that give the 3D staff time to walk; API calls are not affected
+    const v = Number(req.body?.value);
+    if (!Number.isFinite(v) || v < 0.5 || v > 4) return res.status(400).json({ error: '속도는 0.5~4 사이의 숫자입니다.' });
+    return res.json({ ok: true, speed: run.setSpeed(v) });
+  }
   audit('CEO', `run.${action}`, run.id);
   if (action === 'pause') run.pause();
   else if (action === 'resume') run.resume();
   else if (action === 'stop') run.stop();
-  else return res.status(400).json({ error: 'action은 pause/resume/stop 중 하나입니다. (LIVE 모드는 실제 API 작업이므로 단계 실행·속도 조절을 지원하지 않습니다)' });
+  else return res.status(400).json({ error: 'action은 pause/resume/stop/speed 중 하나입니다. (LIVE 모드는 실제 API 작업이므로 단계 실행을 지원하지 않습니다)' });
   res.json({ ok: true, paused: run.paused });
 });
 

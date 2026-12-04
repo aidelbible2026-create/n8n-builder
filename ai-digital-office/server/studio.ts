@@ -282,7 +282,7 @@ export class StudioRun extends LiveRun {
       const until = Date.now() + S.videoMaxWaitMin * 60_000;
       let misses = 0;
       for (;;) {
-        await this.pace(S.videoPollSec * 1000);
+        await this.pace(S.videoPollSec * 1000, true); // how often the video service is asked — never faster because of the speed setting
         await this.gate();
         let st: { status?: string; url?: string; error?: string };
         try { st = await hubCall('higgsfield_status', { job_id: jobId }, { timeoutMs: 90_000 }); misses = 0; }

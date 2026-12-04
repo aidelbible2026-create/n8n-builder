@@ -150,9 +150,9 @@ function LectureBar() {
       <button disabled={!run || paused} onClick={wrap(() => engine.pause())}>⏸ 일시정지</button>
       <button disabled={!run || !paused} onClick={wrap(() => engine.resume())}>⏵ 재개</button>
       <button disabled={!canStep} title={run?.mode === 'live' ? 'LIVE는 실제 API 작업이므로 단계 실행을 지원하지 않습니다' : '다음 이벤트 1개만 실행'} onClick={() => engine.step()}>⏭ 단계</button>
-      <label className="speed" title={run?.mode === 'live' ? 'LIVE는 실제 속도로 진행됩니다' : '재생 속도'}>
+      <label className="speed" title={run?.mode === 'live' ? 'LIVE: 걷는 속도와 단계 사이 연출 간격이 빨라집니다. AI가 실제로 일하는 시간은 그대로입니다.' : '재생 속도 (걷는 속도도 함께, 최대 3배)'}>
         속도
-        <select value={speed} disabled={run?.mode === 'live'} onChange={(e) => engine.setSpeed(Number(e.target.value))}>
+        <select value={speed} onChange={(e) => engine.setSpeed(Number(e.target.value))}>
           {[0.5, 1, 1.5, 2, 3, 4].map((v) => <option key={v} value={v}>{v}×</option>)}
         </select>
       </label>

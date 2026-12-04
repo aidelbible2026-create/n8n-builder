@@ -94,6 +94,8 @@ class ClientEngine {
     S.set({ run: { id: r.id, mode: r.mode, title: r.title, instruction: r.instruction, status: 'in_progress', startedAt: new Date().toISOString(), replayOf: r.replayOf ?? null, progress: null, plan: null }, paused: false });
     this.director?.resetPositions();
     this.syncTimeScale();
+    this.liveSpeedSent = null;
+    if (r.mode === 'live') this.pushLiveSpeed();
   }
 
   private stopLocalSources() {
@@ -187,13 +189,26 @@ class ClientEngine {
     useStore.getState().set({ speed: s });
     this.demo?.setSpeed(s);
     this.syncTimeScale();
+    this.pushLiveSpeed();
   }
-  /** Characters move at the playback speed in DEMO/REPLAY; LIVE is always real time. */
+  /**
+   * Characters move at the chosen speed in every mode (walking is capped at 3×).
+   * LIVE: the server also shortens its presentation pauses by the same factor; the real AI calls take as long as they take.
+   */
   private syncTimeScale() {
     if (!this.world) return;
-    const S = useStore.getState();
-    this.world.timeScale = S.run && S.run.mode !== 'live' ? Math.min(3, S.speed) : 1;
+    this.world.timeScale = Math.min(3, useStore.getState().speed);
   }
+  /** LIVE: tell the server the speed (right after a start if it is not 1×, and whenever it is changed). */
+  private pushLiveSpeed() {
+    const S = useStore.getState();
+    if (!S.run || S.run.mode !== 'live' || ['completed', 'failed'].includes(S.run.status)) return;
+    if (S.speed === 1 && this.liveSpeedSent === null) return; // the server starts at 1×
+    if (this.liveSpeedSent?.id === S.run.id && this.liveSpeedSent.v === S.speed) return;
+    const sent = (this.liveSpeedSent = { id: S.run.id, v: S.speed });
+    api(`/api/runs/${sent.id}/control`, { method: 'POST', body: JSON.stringify({ action: 'speed', value: sent.v }) }).catch(() => { if (this.liveSpeedSent === sent) this.liveSpeedSent = null; });
+  }
+  private liveSpeedSent: { id: string; v: number } | null = null;
   async stop() {
     const m = this.mode;
     if (m === 'live') await api(`/api/runs/${useStore.getState().run!.id}/control`, { method: 'POST', body: JSON.stringify({ action: 'stop' }) });

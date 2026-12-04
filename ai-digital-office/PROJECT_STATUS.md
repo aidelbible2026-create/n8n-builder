@@ -59,9 +59,9 @@
 | 2 | Render → ai-digital-office → Environment | `ANTHROPIC_API_KEY` 추가 → 다시 배포 | **LIVE**, 실무 스튜디오의 Claude 단계 |
 | 3 | ~~n8n → "AI DIGITAL OFFICE 연결 허브"에 Header Auth → Publish~~ | **완료(2026-12-03)** — 암호(Header Auth) 설정·게시됨 | 연결 허브 |
 | 4 | ~~Render → Environment 에 `HUB_URL`, `HUB_SECRET`~~ | **완료(2026-12-03)** — `N8N_BASE_URL`, 크레딧 상한(100), 예산 한도도 함께 설정 | 영상 생성, 노션·시트·지메일 초안·ChatGPT |
-| 5 | Render → ai-digital-office → Environment | `N8N_API_KEY` 추가(n8n → Settings → n8n API 에서 만든 키) → 다시 배포 | n8n 워크플로 저장·시험 실행 |
+| 5 | ~~Render → ai-digital-office → Environment 에 `N8N_API_KEY`~~ | **완료(2026-12-03)** — 대표가 입력. 키는 2027-01-02 만료(그 전에 n8n 에서 새로 만들어 교체) | n8n 워크플로 저장·시험 실행 |
 
-**1·2(Claude API 키)도 완료(2026-12-03)** — 대표가 Render 의 설정 묶음(Environment Group)에 넣었고, 그 묶음을 서비스에 연결해 다시 배포했습니다. 서버 시작 기록: `LIVE mode: available (Anthropic API)`. 실제 LIVE 업무 실행은 아직 해 보지 않았습니다(NOT TESTED). 남은 것은 **5(n8n API 키)** 입니다 — 대표가 Render 화면에 직접 넣어야 합니다(채팅에 붙여 넣지 마세요). 주의: 같은 이름의 값이 서비스 설정과 설정 묶음 양쪽에 있으면 **서비스 쪽 값이 우선**입니다. 참고: 이 Render 서비스는 저장소에 올려도 자동으로 다시 배포되지 않으므로, 코드가 바뀌면 Render 화면의 **Manual Deploy** 를 누르거나 Render API로 배포를 시작해야 합니다.
+**1·2(Claude API 키)도 완료(2026-12-03)** — 대표가 Render 의 설정 묶음(Environment Group)에 넣었고, 그 묶음을 서비스에 연결해 다시 배포했습니다. 서버 시작 기록: `LIVE mode: available (Anthropic API)`. 실제 LIVE 업무 실행은 아직 해 보지 않았습니다(NOT TESTED). 5(n8n API 키)까지 모두 들어갔습니다. 다만 **실제 LIVE 업무와 앱에서의 n8n 저장·시험 실행은 아직 한 번도 돌려 보지 않았습니다(NOT TESTED)**. 주의: 같은 이름의 값이 서비스 설정과 설정 묶음 양쪽에 있으면 **서비스 쪽 값이 우선**입니다. 참고: 이 Render 서비스는 저장소에 올려도 자동으로 다시 배포되지 않으므로, 코드가 바뀌면 Render 화면의 **Manual Deploy** 를 누르거나 Render API로 배포를 시작해야 합니다.
 
 자세한 순서: `docs/DEPLOY_ONLINE.md` 7절, `docs/API_MCP_GUIDE.md` 10절. 앱의 **환경설정** 탭에도 같은 안내가 있습니다.
 
@@ -100,3 +100,4 @@
 | 10 | **직원 사이 말풍선 대화**(업무 이벤트에서만 생성: 지시→대답, 완료 보고, 수정 요청, 승인 요청·결과, 대표 추가 지시 / "누가 → 누구님께" 머리말·점선 연결·겹침과 가림 방지·일시정지 중 유지·켜고 끄기), **한 번에 실행 파일** 3종, **쉬운 사용 설명서**(프로그램 안 📖 + 웹 페이지), **온라인 공개 모드**(대표/회원 로그인, `render.yaml`, `docs/DEPLOY_ONLINE.md`) | `npm test` 27/27 · 브라우저 결과는 TEST_REPORT.md (말풍선 U08·B02·B03, 설명서 B05, 로그인 I18·B11). Render 배포는 Live·로그인 화면·로그인 전 차단까지 확인(로그인 뒤 화면은 NOT TESTED), 윈도우/맥 실행 파일은 NOT TESTED |
 | 11 | **실무 스튜디오**(앱 안의 실제 업무 4종: 영상 제작·실제 사례 업무·n8n 워크플로 구축·음원 제작), 2단계 승인(1차: 시작 전 / 2차: 비용·외부 작업 전), 크레딧 상한, **연결 허브**(n8n 웹훅 하나가 Higgsfield·노션·시트·지메일 초안·ChatGPT 계정을 대신 사용 — 앱 서버는 주소와 암호만 앎), n8n 정적 점검·시험용 사본 실행, Render 설정에 실제 업무용 환경변수, 환경설정 탭의 "LIVE 켜는 방법" | `npm test` 36/36(모의 Claude·모의 허브·모의 n8n). 새 화면은 실제 Chromium으로 1회 확인. n8n "연결 허브" 워크플로는 초안 저장(검증 통과·미게시·미실행). **실제 서비스 호출은 NOT TESTED** |
 | 12 | 연결 허브 게시(암호 Header Auth)·Render 환경변수 설정·배포, 허브 실제 무료 호출 확인(인증·ping·견적·상한 차단). **대표 지시 창**(사무실 화면에서 바로 지시 — LIVE는 확인 뒤 시작, 진행 중에는 실시간 추가 지시), **대표 산책**(대표가 걸어 다니며 직원과 인사·가위바위보·커피 타임, "잡담" 표시, 업무 이벤트 0건, 업무가 생기면 복귀), 카메라 `추적`·`클로즈업` 항상 사용 가능 + `대표 추적`(벽에 가리지 않는 자리 선택), 사용 설명서에 실무 스튜디오·지시 창·산책 추가 | `npm test` 36/36 · 브라우저 13/13(B12·B13 추가) |
+| 13 | 배포본에 Claude API 키·n8n API 키 연결(LIVE 켜짐 — 서버 기록으로 확인), 사용 설명서에 **"실제 AI(LIVE) 켜기"** 장(키 받기 → Render 에 넣기 → 확인 → 비용 한도 → 안 될 때), **LIVE에서도 속도 조절**(걷기·연출 간격) | `npm test` 36/36 · 브라우저 B01~B05·B13 재실행 PASS(TEST_REPORT.md 머리말 4) |
